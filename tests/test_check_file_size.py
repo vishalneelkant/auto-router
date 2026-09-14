@@ -1,0 +1,87 @@
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import check_file_size
+
+
+class CheckFileSizeTests(unittest.TestCase):
+    def run_hook(self, event, nested=None):
+        environment = mock.patch.dict(os.environ, {}, clear=True)
+        if nested is not None:
+            environment = mock.patch.dict(
+                os.environ,
+                {"COPILOT_ROUTER_NESTED": nested},
+                clear=True,
+            )
+
+        with environment, mock.patch.object(
+            sys,
+            "stdin",
+            io.StringIO(json.dumps(event)),
+        ), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            exit_code = check_file_size.main()
+
+        return exit_code, json.loads(output.getvalue())
+
+    def test_allows_small_file(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as file:
+            file.write("line\n" * 350)
+            path = file.name
+
+        try:
+            _, result = self.run_hook(
+                {"toolName": "view", "toolArgs": {"path": path}}
+            )
+            self.assertEqual(result["permissionDecision"], "allow")
+        finally:
+            Path(path).unlink()
+
+    def test_denies_large_full_file_read(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as file:
+            file.write("line\n" * 351)
+            path = file.name
+
+        try:
+            _, result = self.run_hook(
+                {"toolName": "view", "toolArgs": {"path": path}}
+            )
+            self.assertEqual(result["permissionDecision"], "deny")
+        finally:
+            Path(path).unlink()
+
+    def test_allows_targeted_large_file_read(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as file:
+            file.write("line\n" * 351)
+            path = file.name
+
+        try:
+            _, result = self.run_hook(
+                {
+                    "toolName": "view",
+                    "toolArgs": {"path": path, "start_line": 1, "end_line": 10},
+                }
+            )
+            self.assertEqual(result["permissionDecision"], "allow")
+        finally:
+            Path(path).unlink()
+
+    def test_nested_worker_is_allowed(self):
+        _, result = self.run_hook({}, nested="1")
+        self.assertEqual(result["permissionDecision"], "allow")
+
+    def test_non_view_tool_is_allowed(self):
+        _, result = self.run_hook({"toolName": "edit", "toolArgs": {}})
+        self.assertEqual(result["permissionDecision"], "allow")
+
+
+if __name__ == "__main__":
+    unittest.main()

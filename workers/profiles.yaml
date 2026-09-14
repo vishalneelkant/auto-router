@@ -1,0 +1,31 @@
+version: 1
+
+profiles:
+
+  bulk-reader:
+    description: Read and summarize large source files
+
+    models:
+      - id: fast
+        model: gpt-4o-mini
+        priority: 1
+
+      - id: fallback
+        model: gpt-4.1-mini
+        priority: 2
+
+    max_output_tokens: 2000
+
+  bulk-writer:
+    description: Generate predictable repetitive code
+
+    models:
+      - id: fast
+        model: gpt-4o-mini
+        priority: 1
+
+      - id: fallback
+        model: gpt-4.1-mini
+        priority: 2
+
+    max_output_tokens: 4000
