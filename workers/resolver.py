@@ -19,7 +19,9 @@ SYSTEM_PROMPT = (
   "You are a worker model for GitHub Copilot Router. "
   "Follow the requested operation and return only useful, concise output."
 )
-MAX_PROMPT_CHARS = 6000
+# Keep the full prompt below the practical Windows command-line limit.
+MAX_PROMPT_CHARS = 7000
+MAX_MESSAGE_CHARS = 5000
 
 
 def parse_args() -> argparse.Namespace:
@@ -94,13 +96,18 @@ def build_copilot_command(model: str, prompt: str) -> list[str]:
 
   return [
     copilot,
-    "--silent",
+    "-s",
+    "--allow-all-tools",
+    "--allow-all-paths",
+    "--allow-all-urls",
+    "--no-ask-user",
+    "--disable-builtin-mcps",
     "--no-custom-instructions",
     "--output-format",
     "text",
     "--model",
     model,
-    "--prompt",
+    "-p",
     prompt,
   ]
 
@@ -142,9 +149,38 @@ def call_model(model: str, message: str, max_output_tokens: int) -> str:
 
   result = completed.stdout.strip()
   if not result:
-    raise RuntimeError("Copilot CLI returned an empty response.")
+    details = (completed.stderr or completed.stdout).strip()
+    raise RuntimeError(
+      "Copilot CLI returned an empty response. "
+      "Confirm `copilot login` is complete and that the selected model is "
+      "available. "
+      f"CLI details: {details[:1000] or 'none'}"
+    )
 
   return result
+
+
+def split_message(message: str) -> list[str]:
+  if len(message) <= MAX_MESSAGE_CHARS:
+    return [message]
+
+  question_marker = "\nQuestion:"
+  question_index = message.rfind(question_marker)
+  if question_index == -1:
+    corpus = message
+    question = ""
+  else:
+    corpus = message[:question_index]
+    question = message[question_index:].strip()
+
+  chunks = [
+    corpus[start:start + MAX_MESSAGE_CHARS]
+    for start in range(0, len(corpus), MAX_MESSAGE_CHARS)
+  ]
+  return [
+    f"Corpus chunk {index} of {len(chunks)}:\n{chunk}\n{question}"
+    for index, chunk in enumerate(chunks, start=1)
+  ]
 
 
 def is_retryable_failure(error_message: str) -> bool:
@@ -168,33 +204,39 @@ def main() -> int:
     args = parse_args()
     profile, models = resolve_models(args.profile)
     message = Path(args.input_file).read_text(encoding="utf-8")
+    message_chunks = split_message(message)
     max_output_tokens = int(profile.get("max_output_tokens", 2000))
 
-    for index, model_entry in enumerate(models):
-      try:
-        result = call_model(
-          model_entry["model"],
-          message,
-          max_output_tokens,
-        )
-        print(result)
-        print(
-          f"[copilot-router: profile={args.profile} "
-          f"model={model_entry['model']}]",
-          file=sys.stderr,
-        )
-        return 0
-      except RuntimeError as exc:
-        is_last_model = index == len(models) - 1
-        if is_last_model or not is_retryable_failure(str(exc)):
-          raise
-        print(
-          f"[copilot-router: model={model_entry['model']} failed; "
-          "trying fallback]",
-          file=sys.stderr,
-        )
+    results: list[str] = []
+    for chunk_index, chunk in enumerate(message_chunks, start=1):
+      for index, model_entry in enumerate(models):
+        try:
+          results.append(
+            call_model(
+              model_entry["model"],
+              chunk,
+              max_output_tokens,
+            )
+          )
+          print(
+            f"[copilot-router: profile={args.profile} "
+            f"model={model_entry['model']} chunk={chunk_index}/"
+            f"{len(message_chunks)}]",
+            file=sys.stderr,
+          )
+          break
+        except RuntimeError as exc:
+          is_last_model = index == len(models) - 1
+          if is_last_model or not is_retryable_failure(str(exc)):
+            raise
+          print(
+            f"[copilot-router: model={model_entry['model']} failed; "
+            "trying fallback]",
+            file=sys.stderr,
+          )
 
-    raise RuntimeError("No worker model was available.")
+    print("\n\n".join(results))
+    return 0
   except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
     print(f"Error: {exc}", file=sys.stderr)
     return 1

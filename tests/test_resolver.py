@@ -15,7 +15,7 @@ class ResolverTests(unittest.TestCase):
     def test_resolves_models_by_priority(self):
         profile, models = resolver.resolve_models("bulk-reader")
 
-        self.assertEqual(profile["max_output_tokens"], 2000)
+        self.assertEqual(profile["max_output_tokens"], 5000)
         self.assertEqual([entry["id"] for entry in models], ["fast", "fallback"])
 
     def test_environment_override_has_highest_priority(self):
@@ -33,10 +33,12 @@ class ResolverTests(unittest.TestCase):
         with mock.patch.object(resolver.shutil, "which", return_value="copilot"):
             command = resolver.build_copilot_command("test-model", "test prompt")
 
-        self.assertIn("--silent", command)
+        self.assertIn("-s", command)
+        self.assertIn("--no-ask-user", command)
+        self.assertIn("--disable-builtin-mcps", command)
         self.assertIn("--model", command)
         self.assertEqual(command[command.index("--model") + 1], "test-model")
-        self.assertEqual(command[command.index("--prompt") + 1], "test prompt")
+        self.assertEqual(command[command.index("-p") + 1], "test prompt")
 
     def test_call_model_sets_nested_environment(self):
         captured = {}
@@ -64,6 +66,15 @@ class ResolverTests(unittest.TestCase):
     def test_rejects_oversized_prompt_before_subprocess(self):
         with self.assertRaisesRegex(RuntimeError, "exceeding"):
             resolver.call_model("test-model", "x" * resolver.MAX_PROMPT_CHARS, 100)
+
+    def test_splits_large_message_into_questioned_chunks(self):
+        chunks = resolver.split_message(
+            "x" * (resolver.MAX_MESSAGE_CHARS + 1)
+            + "\nQuestion: summarize this"
+        )
+
+        self.assertEqual(len(chunks), 2)
+        self.assertTrue(all("Question: summarize this" in chunk for chunk in chunks))
 
     def test_unknown_profile_fails(self):
         with self.assertRaisesRegex(RuntimeError, "Unknown worker profile"):

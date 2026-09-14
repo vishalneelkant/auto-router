@@ -69,7 +69,7 @@ Windows PowerShell:
 
 The script selects the `bulk-reader` logical profile. The resolver tries models in priority order from `workers/profiles.yaml` and invokes Copilot CLI with the selected model.
 
-The resolver limits prompts to 6000 characters because the current Copilot CLI invocation passes the prompt as a command-line argument. Use fewer or smaller files when this limit is reached.
+The resolver keeps each Copilot prompt below 7000 characters because the current CLI invocation passes the prompt as a command-line argument. Larger corpora are split into bounded chunks and summarized independently. Chunking supports large files but can increase worker token usage.
 
 ## Delegated Writes
 

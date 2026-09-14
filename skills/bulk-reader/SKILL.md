@@ -23,7 +23,7 @@ On Windows PowerShell, use the native entry point:
 
 The script validates the paths, packages the requested files, and delegates model selection to `workers/resolver.py`. Each call is independent. For a follow-up question, invoke the script again with the required paths.
 
-The current resolver enforces a bounded prompt size because Copilot CLI receives the prompt as a command-line argument. Use fewer or smaller files when it reports that the prompt is too large.
+The resolver enforces a bounded prompt size because Copilot CLI receives the prompt as a command-line argument. Larger corpora are split into bounded chunks and summarized independently, so a large request may produce multiple worker summaries and consume more worker tokens.
 
 The worker response is advisory and may contain incorrect line numbers or conclusions. Use it to identify relevant symbols and ranges, then perform targeted `view` reads to verify exact line numbers, values, and behavior before making edits or reporting a final result.
 
