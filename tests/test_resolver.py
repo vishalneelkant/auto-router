@@ -1,5 +1,7 @@
+import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,7 +18,10 @@ class ResolverTests(unittest.TestCase):
         profile, models = resolver.resolve_models("bulk-reader")
 
         self.assertEqual(profile["max_output_tokens"], 5000)
-        self.assertEqual([entry["id"] for entry in models], ["fast", "fallback"])
+        self.assertEqual(
+            [entry["id"] for entry in models],
+            ["fast", "quality-fallback"],
+        )
 
     def test_environment_override_has_highest_priority(self):
         with mock.patch.dict(
@@ -91,6 +96,54 @@ class ResolverTests(unittest.TestCase):
 
         self.assertEqual(len(chunks), 2)
         self.assertTrue(all("Question: summarize this" in chunk for chunk in chunks))
+
+    def test_main_records_explicit_token_flow_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            input_file = Path(directory) / "request.txt"
+            metrics_file = Path(directory) / "metrics.jsonl"
+            input_file.write_text("x" * 400, encoding="utf-8")
+            arguments = [
+                "resolver.py",
+                "--profile",
+                "bulk-reader",
+                "--input-file",
+                str(input_file),
+            ]
+            with mock.patch.object(sys, "argv", arguments), mock.patch.object(
+                resolver,
+                "resolve_models",
+                return_value=(
+                    {"max_output_tokens": 100},
+                    [{"id": "fast", "model": "test-model", "priority": 1}],
+                ),
+            ), mock.patch.object(
+                resolver,
+                "call_model",
+                return_value="short summary",
+            ), mock.patch.dict(
+                os.environ,
+                {resolver.METRICS_ENV: str(metrics_file)},
+                clear=False,
+            ):
+                exit_code = resolver.main()
+
+            event = json.loads(metrics_file.read_text(encoding="utf-8"))
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            event["returned_summary_tokens"],
+            resolver.approximate_tokens("short summary"),
+        )
+        self.assertEqual(
+            event["estimated_total_token_change"],
+            -event["estimated_net_tokens_saved"],
+        )
+        self.assertEqual(
+            event["estimated_end_to_end_tokens"],
+            event["worker_input_tokens"]
+            + event["worker_output_tokens"]
+            + event["returned_summary_tokens"],
+        )
 
     def test_unknown_profile_fails(self):
         with self.assertRaisesRegex(RuntimeError, "Unknown worker profile"):

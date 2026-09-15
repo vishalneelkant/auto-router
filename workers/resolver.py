@@ -276,6 +276,12 @@ def main() -> int:
     selected_model = models[0]["model"]
     for chunk_index, chunk in enumerate(message_chunks, start=1):
       for index, model_entry in enumerate(models):
+        worker_input_chars += len(
+          SYSTEM_PROMPT
+          + "\n\n"
+          + f"Keep the response within approximately {max_output_tokens} output tokens.\n\n"
+          + chunk
+        )
         try:
           results.append(
             call_model(
@@ -285,12 +291,6 @@ def main() -> int:
             )
           )
           selected_model = model_entry["model"]
-          worker_input_chars += len(
-            SYSTEM_PROMPT
-            + "\n\n"
-            + f"Keep the response within approximately {max_output_tokens} output tokens.\n\n"
-            + chunk
-          )
           print(
             f"[copilot-router: profile={args.profile} "
             f"model={model_entry['model']} chunk={chunk_index}/"
@@ -314,7 +314,9 @@ def main() -> int:
     worker_input_tokens = approximate_tokens("x" * worker_input_chars)
     worker_output_tokens = summary_tokens
     primary_saved = max(source_tokens - summary_tokens, 0)
-    total_change = worker_input_tokens + worker_output_tokens + summary_tokens - source_tokens
+    end_to_end_tokens = worker_input_tokens + worker_output_tokens + summary_tokens
+    net_tokens_saved = source_tokens - end_to_end_tokens
+    total_change = -net_tokens_saved
     record_metrics({
       "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
       "operation": args.profile,
@@ -325,10 +327,13 @@ def main() -> int:
       "estimated_source_tokens": source_tokens,
       "worker_input_tokens": worker_input_tokens,
       "worker_output_tokens": worker_output_tokens,
+      "returned_summary_tokens": summary_tokens,
       "estimated_primary_tokens_saved": primary_saved,
       "estimated_primary_savings_percent": round(
         primary_saved / source_tokens * 100, 2
       ) if source_tokens else 0,
+      "estimated_end_to_end_tokens": end_to_end_tokens,
+      "estimated_net_tokens_saved": net_tokens_saved,
       "estimated_total_token_change": total_change,
     })
     print(output)

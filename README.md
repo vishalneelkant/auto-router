@@ -127,9 +127,24 @@ The script creates a routed request. If eligible, the dispatcher selects the `bu
 
 The router keeps each Copilot prompt below the practical command-line limit. Large summary requests are split into independently validated chunks and combined; generation requests that cannot be packaged safely return a typed fallback instead of silently truncating references.
 
+Large summary chunks are executed with bounded concurrency (four worker
+processes by default) to avoid serial Copilot CLI startup latency. Override
+the limit for a controlled experiment with
+`COPILOT_ROUTER_WORKER_CONCURRENCY`; values above eight are capped.
+
 ## Knowledge Graph and Parallel Agents
 
 These routes execute in the parent Copilot host, not in nested workers. A `host_action` result contains the query, paths, suggested graph operations, or independent task descriptions. The parent invokes the appropriate `code-review-graph` tools or agents and remains responsible for merging and verifying results.
+
+The router subprocess cannot reliably inspect which MCP tool families are
+installed in the parent session. Knowledge-graph actions therefore use
+optimistic availability: use the suggested graph operations when
+`code-review-graph` is present. Every graph action also includes a typed
+`primary-model-fallback`. If the tool family is absent, unknown, or unavailable,
+the parent must skip graph execution and use that fallback immediately rather
+than waiting, retrying the router, or failing the task. The fallback preserves
+the operation, risk, query, paths, and references and directs the primary agent
+to use bounded code intelligence, searches, and targeted reads.
 
 ## Cache and Privacy
 
@@ -218,15 +233,31 @@ View an `rtk gain`-style summary:
 python .\copilot-router\scripts\router_gain.py
 ```
 
-The report includes:
+Filter the report or emit machine-readable output:
 
-- Estimated source tokens delegated to workers.
-- Estimated worker input and output tokens.
-- Estimated primary-context tokens avoided by returning a summary.
-- Estimated primary-context reduction percentage.
-- Estimated total token change, including worker input, worker output, and the summary returned to the primary agent.
+```powershell
+python .\copilot-router\scripts\router_gain.py --profile bulk-reader --since 7d
+python .\copilot-router\scripts\router_gain.py --json
+```
+
+The report separates primary-context reduction from whole-system usage:
+
+```text
+Primary context avoided = source tokens - returned summary tokens
+Worker processing       = worker input tokens + worker output tokens
+End-to-end routed usage = worker processing + returned summary tokens
+Net tokens saved        = source tokens - end-to-end routed usage
+```
+
+It also shows profile/model breakdowns, cache-hit estimates, operational rates,
+and data-quality counts. Cache savings are reported only when cached records
+have explicitly marked non-cached records for the same profile; the estimate
+uses that profile's observed average worker processing cost.
 
 These values use the rough estimate of four characters per token. They are not exact Copilot billing or quota measurements. A positive primary reduction can coexist with a positive total token change because the worker is an additional Copilot session.
+Failed attempts that terminate through a subprocess timeout may have consumed
+tokens that the local process cannot observe, so reported net savings can be
+optimistic when timeouts occur.
 
 ## Limitations
 

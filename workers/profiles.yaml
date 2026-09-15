@@ -10,8 +10,8 @@ profiles:
         model: gpt-5-mini
         priority: 1
 
-      - id: fallback
-        model: gpt-5-mini
+      - id: quality-fallback
+        model: claude-sonnet-4.6
         priority: 2
 
     max_output_tokens: 5000
@@ -24,8 +24,8 @@ profiles:
         model: gpt-5-mini
         priority: 1
 
-      - id: fallback
-        model: gpt-5-mini
+      - id: quality-fallback
+        model: claude-sonnet-4.6
         priority: 2
 
     max_output_tokens: 4000

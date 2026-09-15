@@ -1,3 +1,4 @@
+import datetime as dt
 import io
 import json
 import sys
@@ -14,40 +15,264 @@ import router_gain
 
 
 class RouterGainTests(unittest.TestCase):
-    def test_aggregates_estimated_savings(self):
+    def test_normalizes_legacy_metrics_and_explains_net_overhead(self):
+        event = {
+            "profile": "bulk-reader",
+            "model": "gpt-5-mini",
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 1000,
+            "worker_output_tokens": 100,
+            "estimated_primary_tokens_saved": 900,
+            "estimated_total_token_change": 200,
+        }
+
+        record = router_gain.normalize_token_record(event)
+
+        self.assertIsNotNone(record)
+        self.assertEqual(record.returned_summary_tokens, 100)
+        self.assertEqual(record.primary_context_avoided, 900)
+        self.assertEqual(record.end_to_end_routed_tokens, 1200)
+        self.assertEqual(record.net_tokens_saved, -200)
+
+    def test_human_report_shows_formula_and_token_flow(self):
+        output = self._run(
+            [
+                {
+                    "estimated_source_tokens": 1000,
+                    "worker_input_tokens": 1000,
+                    "worker_output_tokens": 100,
+                    "returned_summary_tokens": 100,
+                }
+            ]
+        )
+
+        self.assertIn("Primary context avoided:       900", output)
+        self.assertIn("Net tokens saved:              -200", output)
+        self.assertIn(
+            "Net tokens saved        = source tokens - end-to-end routed usage",
+            output,
+        )
+
+    def test_reports_positive_end_to_end_savings(self):
+        read_result = router_gain.ReadResult([], 1, 0)
+        event = {
+            "estimated_source_tokens": 2000,
+            "worker_input_tokens": 300,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 100,
+        }
+
+        report = router_gain.build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=read_result,
+        )
+
+        self.assertEqual(report["tokens"]["primary_context_avoided"], 1900)
+        self.assertEqual(report["tokens"]["net_tokens_saved"], 1500)
+        self.assertEqual(report["tokens"]["net_savings_percent"], 75)
+
+    def test_estimates_cache_worker_tokens_from_uncached_records(self):
+        events = [
+            {
+                "profile": "bulk-reader",
+                "cache_hit": False,
+                "estimated_source_tokens": 1000,
+                "worker_input_tokens": 400,
+                "worker_output_tokens": 100,
+                "returned_summary_tokens": 100,
+            },
+            {
+                "profile": "bulk-reader",
+                "cache_hit": True,
+                "estimated_source_tokens": 1000,
+                "worker_input_tokens": 0,
+                "worker_output_tokens": 0,
+                "returned_summary_tokens": 100,
+            },
+        ]
+
+        report = router_gain.build_report(
+            events,
+            source_file=Path("telemetry.jsonl"),
+            read_result=router_gain.ReadResult(events, 2, 0),
+        )
+
+        self.assertEqual(report["cache"]["estimated_worker_tokens_avoided"], 500)
+        self.assertEqual(report["tokens"]["net_tokens_saved"], 1300)
+
+    def test_cache_estimate_uses_only_explicit_same_profile_misses(self):
+        events = [
+            {
+                "profile": "bulk-reader",
+                "estimated_source_tokens": 1000,
+                "worker_input_tokens": 900,
+                "worker_output_tokens": 100,
+                "returned_summary_tokens": 100,
+            },
+            {
+                "profile": "bulk-writer",
+                "cache_hit": False,
+                "estimated_source_tokens": 1000,
+                "worker_input_tokens": 700,
+                "worker_output_tokens": 100,
+                "returned_summary_tokens": 100,
+            },
+            {
+                "profile": "bulk-reader",
+                "cache_hit": True,
+                "estimated_source_tokens": 1000,
+                "worker_input_tokens": 0,
+                "worker_output_tokens": 0,
+                "returned_summary_tokens": 100,
+            },
+        ]
+
+        report = router_gain.build_report(
+            events,
+            source_file=Path("telemetry.jsonl"),
+            read_result=router_gain.ReadResult(events, 3, 0),
+        )
+
+        self.assertIsNone(report["cache"]["estimated_worker_tokens_avoided"])
+        self.assertEqual(report["cache"]["estimated_records"], 0)
+
+    def test_missing_fields_are_not_treated_as_zero(self):
+        event = {"estimated_source_tokens": 1000}
+
+        report = router_gain.build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=router_gain.ReadResult([event], 1, 0),
+        )
+
+        self.assertEqual(report["tokens"]["records"], 0)
+        self.assertIsNone(report["tokens"]["net_tokens_saved"])
+        self.assertEqual(
+            report["data_quality"]["events_missing_complete_token_data"],
+            1,
+        )
+
+    def test_reads_malformed_lines_with_quality_counts(self):
         with tempfile.TemporaryDirectory() as directory:
             metrics_file = Path(directory) / "metrics.jsonl"
             metrics_file.write_text(
-                json.dumps(
-                    {
-                        "estimated_source_tokens": 1000,
-                        "worker_input_tokens": 1000,
-                        "worker_output_tokens": 100,
-                        "estimated_primary_tokens_saved": 900,
-                        "estimated_total_token_change": 200,
-                    }
-                )
-                + "\n",
+                '{"estimated_source_tokens":100}\nnot-json\n[]\n',
                 encoding="utf-8",
             )
 
-            output = io.StringIO()
-            with mock.patch.object(
-                sys,
-                "argv",
-                ["router_gain.py", "--metrics-file", str(metrics_file)],
-            ), redirect_stdout(output):
-                exit_code = router_gain.main()
+            result = router_gain.read_events_with_stats(metrics_file)
 
-            self.assertEqual(exit_code, 0)
-            self.assertIn("Estimated primary saved:      900", output.getvalue())
-            self.assertIn("Estimated primary reduction:  90.00%", output.getvalue())
-            self.assertIn("Estimated total token change: +200", output.getvalue())
+        self.assertEqual(len(result.events), 1)
+        self.assertEqual(result.non_empty_lines, 3)
+        self.assertEqual(result.malformed_lines, 2)
+
+    def test_reads_windows_utf8_bom_metrics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            metrics_file = Path(directory) / "metrics.jsonl"
+            metrics_file.write_text(
+                '{"estimated_source_tokens":100}\n',
+                encoding="utf-8-sig",
+            )
+
+            result = router_gain.read_events_with_stats(metrics_file)
+
+        self.assertEqual(len(result.events), 1)
+        self.assertEqual(result.malformed_lines, 0)
+
+    def test_filters_by_profile_and_relative_time(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        events = [
+            {
+                "profile": "bulk-reader",
+                "timestamp": now.isoformat(),
+            },
+            {
+                "profile": "bulk-writer",
+                "timestamp": now.isoformat(),
+            },
+            {
+                "profile": "bulk-reader",
+                "timestamp": (now - dt.timedelta(days=2)).isoformat(),
+            },
+        ]
+
+        filtered = router_gain.filter_events(
+            events,
+            profile="bulk-reader",
+            since=now - dt.timedelta(days=1),
+        )
+
+        self.assertEqual(len(filtered), 1)
+
+    def test_json_output_matches_aggregate_values(self):
+        output = self._run(
+            [
+                {
+                    "profile": "bulk-reader",
+                    "estimated_source_tokens": 1000,
+                    "worker_input_tokens": 200,
+                    "worker_output_tokens": 100,
+                    "returned_summary_tokens": 100,
+                }
+            ],
+            "--json",
+        )
+
+        report = json.loads(output)
+        self.assertEqual(report["tokens"]["primary_context_avoided"], 900)
+        self.assertEqual(report["tokens"]["net_tokens_saved"], 600)
+        self.assertIn("bulk-reader", report["by_profile"])
 
     def test_reads_empty_metrics_file(self):
         with tempfile.TemporaryDirectory() as directory:
             metrics_file = Path(directory) / "missing.jsonl"
             self.assertEqual(router_gain.read_events(metrics_file), [])
+
+    def test_empty_json_output_is_machine_readable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            metrics_file = Path(directory) / "metrics.jsonl"
+            metrics_file.write_text("", encoding="utf-8")
+            output = io.StringIO()
+            with mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "router_gain.py",
+                    "--metrics-file",
+                    str(metrics_file),
+                    "--json",
+                ],
+            ), redirect_stdout(output):
+                exit_code = router_gain.main()
+
+        report = json.loads(output.getvalue())
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(report["event_count"], 0)
+        self.assertIsNone(report["tokens"]["net_tokens_saved"])
+
+    def _run(self, events: list[dict], *arguments: str) -> str:
+        with tempfile.TemporaryDirectory() as directory:
+            metrics_file = Path(directory) / "metrics.jsonl"
+            metrics_file.write_text(
+                "".join(json.dumps(event) + "\n" for event in events),
+                encoding="utf-8",
+            )
+            output = io.StringIO()
+            with mock.patch.object(
+                sys,
+                "argv",
+                [
+                    "router_gain.py",
+                    "--metrics-file",
+                    str(metrics_file),
+                    *arguments,
+                ],
+            ), redirect_stdout(output):
+                exit_code = router_gain.main()
+
+        self.assertEqual(exit_code, 0)
+        return output.getvalue()
 
 
 if __name__ == "__main__":

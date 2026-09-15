@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import datetime as dt
 import hashlib
 import json
@@ -47,9 +48,10 @@ except ImportError:  # pragma: no cover - defensive fallback for direct executio
 
 
 JsonMapping = Mapping[str, Any]
+DEFAULT_WORKER_CONCURRENCY = 4
 WorkerExecutor = Callable[
     [RouteRequest, RouteDecision, str, int],
-    tuple[str, str],
+    tuple[str, str] | tuple[str, str, Mapping[str, int]],
 ]
 
 
@@ -602,6 +604,7 @@ class RouterDispatcher:
 
         if decision.execution_kind is ExecutionKind.HOST_ACTION:
             result = self._execute_host_action(request, decision)
+            is_graph_action = decision.capability.name == "knowledge-graph"
             self._record_route_result(
                 request=request,
                 decision=decision,
@@ -609,6 +612,14 @@ class RouterDispatcher:
                 started_at=started_at,
                 success=True,
                 fallback_used=False,
+                host_tool_family="code-review-graph" if is_graph_action else None,
+                fallback_available=is_graph_action,
+                embedded_fallback_capability=(
+                    "primary-model-fallback" if is_graph_action else None
+                ),
+                embedded_fallback_trigger=(
+                    "host_tool_unavailable" if is_graph_action else None
+                ),
             )
             return result
 
@@ -632,13 +643,22 @@ class RouterDispatcher:
         cache_hit: bool | None = None,
         validation_failed: bool | None = None,
         retry_count: int = 0,
+        model: str | None = None,
+        estimated_source_tokens: int | None = None,
+        worker_input_tokens: int | None = None,
+        worker_output_tokens: int | None = None,
+        returned_summary_tokens: int | None = None,
+        host_tool_family: str | None = None,
+        fallback_available: bool | None = None,
+        embedded_fallback_capability: str | None = None,
+        embedded_fallback_trigger: str | None = None,
     ) -> None:
         duration_ms = int((_utc_now() - started_at).total_seconds() * 1000)
         record_route_result(
             destination=self._telemetry_destination,
             operation=request.operation.value,
             profile=decision.capability.worker_profile,
-            model=None,
+            model=model,
             route=decision.capability.name,
             route_status=result_kind,
             success=success,
@@ -649,6 +669,14 @@ class RouterDispatcher:
             duration_ms=duration_ms,
             request_id=request.request_id,
             output_schema=decision.result_schema,
+            estimated_source_tokens=estimated_source_tokens,
+            worker_input_tokens=worker_input_tokens,
+            worker_output_tokens=worker_output_tokens,
+            returned_summary_tokens=returned_summary_tokens,
+            host_tool_family=host_tool_family,
+            fallback_available=fallback_available,
+            embedded_fallback_capability=embedded_fallback_capability,
+            embedded_fallback_trigger=embedded_fallback_trigger,
         )
 
     def _execute_host_action(
@@ -747,15 +775,59 @@ class RouterDispatcher:
         return {
             "action_kind": "knowledge_graph",
             "tool_family": "code-review-graph",
+            "availability": {
+                "mode": "optimistic",
+                "on_unavailable": "use_fallback",
+                "unavailable_conditions": [
+                    "tool_family_absent",
+                    "unknown_tool",
+                    "mcp_unavailable",
+                ],
+            },
             "query": query,
             "paths": paths,
             "references": list(request.references),
             "suggested_operations": operations,
+            "fallback": self._knowledge_graph_fallback_payload(
+                request,
+                query=query,
+                paths=paths,
+            ),
             "execution_guidance": (
-                "Run the suggested graph operations in order, then summarize the "
-                "structure, blast radius, and any relevant callers/callees for the parent."
+                "If code-review-graph tools are available, run the suggested operations "
+                "in order and summarize the structure and blast radius. If the tool "
+                "family is absent or unavailable, do not wait or retry the router; use "
+                "the embedded fallback immediately."
             ),
             "route": decision.to_dict(),
+        }
+
+    def _knowledge_graph_fallback_payload(
+        self,
+        request: RouteRequest,
+        *,
+        query: str | None,
+        paths: Sequence[str],
+    ) -> dict[str, Any]:
+        return {
+            "execution_kind": ExecutionKind.FALLBACK.value,
+            "capability": "primary-model-fallback",
+            "reason_code": "knowledge_graph_unavailable",
+            "reason": (
+                "Continue in the primary agent because code-review-graph is not "
+                "available in the parent session."
+            ),
+            "operation": request.operation.value,
+            "risk": request.risk.value,
+            "query": query,
+            "paths": list(paths),
+            "references": list(request.references),
+            "guidance": [
+                "Use available code-intelligence or symbol tools first.",
+                "Otherwise use bounded file matching and targeted text searches.",
+                "Read only the source ranges needed to verify relationships.",
+                "Perform architecture, impact, or review synthesis in the primary agent.",
+            ],
         }
 
     def _parallel_payload(
@@ -858,6 +930,10 @@ class RouterDispatcher:
                 success=True,
                 fallback_used=False,
                 cache_hit=True,
+                estimated_source_tokens=worker_context.routing_context.token_count,
+                worker_input_tokens=0,
+                worker_output_tokens=0,
+                returned_summary_tokens=_approximate_tokens(result.summary),
             )
             return result
 
@@ -865,11 +941,20 @@ class RouterDispatcher:
         timeout_seconds = self._worker_timeout_seconds(decision.capability)
 
         try:
-            raw_output, model_name = self._worker_executor(
+            worker_execution = self._worker_executor(
                 request,
                 decision,
                 prompt,
                 timeout_seconds,
+            )
+            raw_output, model_name = worker_execution[:2]
+            worker_metrics = (
+                worker_execution[2]
+                if len(worker_execution) == 3
+                else {
+                    "worker_input_tokens": _approximate_tokens(prompt),
+                    "worker_output_tokens": _approximate_tokens(raw_output),
+                }
             )
         except (subprocess.TimeoutExpired, TimeoutError) as exc:
             result = self._build_fallback_result(
@@ -986,6 +1071,11 @@ class RouterDispatcher:
             success=True,
             fallback_used=False,
             cache_hit=False,
+            model=model_name,
+            estimated_source_tokens=worker_context.routing_context.token_count,
+            worker_input_tokens=worker_metrics["worker_input_tokens"],
+            worker_output_tokens=worker_metrics["worker_output_tokens"],
+            returned_summary_tokens=_approximate_tokens(result.summary),
         )
         return result
 
@@ -1112,7 +1202,7 @@ class RouterDispatcher:
         decision: RouteDecision,
         prompt: str,
         timeout_seconds: int,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, Mapping[str, int]]:
         capability = decision.capability
         profile_name = capability.worker_profile
         if not profile_name:
@@ -1157,67 +1247,46 @@ class RouterDispatcher:
         references: set[str] = set()
         selected_model = models[0]["model"]
 
-        for chunk_prompt in prompts:
-            last_error: Exception | None = None
-            for index, model_entry in enumerate(models):
-                command = self._resolver.build_copilot_command(
-                    model_entry["model"],
-                    chunk_prompt,
-                )
-                try:
-                    completed = self._subprocess_runner(
-                        command,
-                        capture_output=True,
-                        text=True,
-                        timeout=timeout_seconds,
-                        check=False,
-                        cwd=request.context.cwd or None,
-                        env=environment,
-                    )
-                except subprocess.TimeoutExpired as exc:
-                    raise exc
-                except OSError as exc:
-                    last_error = exc
-                    break
+        if len(prompts) == 1:
+            output, selected_model, worker_metrics = self._execute_worker_prompt(
+                request=request,
+                capability=capability,
+                models=models,
+                prompt=prompts[0],
+                timeout_seconds=timeout_seconds,
+                environment=environment,
+            )
+            return output, selected_model, worker_metrics
 
-                if completed.returncode == 0:
-                    output = self._resolver.validate_worker_output(completed.stdout)
-                    selected_model = model_entry["model"]
-                    if len(prompts) == 1:
-                        return output, selected_model
-                    parsed_chunk = parse_worker_output(
-                        output,
-                        "summary",
-                        self._worker_output_limit(capability),
-                    )
-                    outputs.append(parsed_chunk["summary"])
-                    references.update(parsed_chunk["references"])
-                    break
-
-                details = (completed.stderr or completed.stdout or "").strip()
-                last_error = RuntimeError(
-                    f"Copilot CLI failed with exit code {completed.returncode}: "
-                    f"{details[:1000]}"
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=self._worker_concurrency()
+        ) as executor:
+            futures = [
+                executor.submit(
+                    self._execute_worker_prompt,
+                    request=request,
+                    capability=capability,
+                    models=models,
+                    prompt=chunk_prompt,
+                    timeout_seconds=timeout_seconds,
+                    environment=environment,
                 )
-                if (
-                    index < len(models) - 1
-                    and self._resolver.is_retryable_failure(details)
-                ):
-                    record_retry_event(
-                        destination=self._telemetry_destination,
-                        retry_count=index + 1,
-                        route=capability.name,
-                        reason=details[:200],
-                    )
-                    continue
-                break
-            else:
-                last_error = RuntimeError(
-                    "Worker execution failed without a specific error."
-                )
+                for chunk_prompt in prompts
+            ]
+            chunk_results = [future.result() for future in futures]
 
-            if last_error is not None and len(outputs) < len(prompts):
-                raise last_error
+        total_worker_input_tokens = 0
+        total_worker_output_tokens = 0
+        for output, selected_model, worker_metrics in chunk_results:
+            parsed_chunk = parse_worker_output(
+                output,
+                "summary",
+                self._worker_output_limit(capability),
+            )
+            outputs.append(parsed_chunk["summary"])
+            references.update(parsed_chunk["references"])
+            total_worker_input_tokens += worker_metrics["worker_input_tokens"]
+            total_worker_output_tokens += worker_metrics["worker_output_tokens"]
 
         combined = {
             "schema_version": SCHEMA_VERSION,
@@ -1225,7 +1294,93 @@ class RouterDispatcher:
             "summary": "\n\n".join(outputs),
             "references": sorted(references),
         }
-        return _safe_json_dumps(combined), selected_model
+        return (
+            _safe_json_dumps(combined),
+            selected_model,
+            {
+                "worker_input_tokens": total_worker_input_tokens,
+                "worker_output_tokens": total_worker_output_tokens,
+            },
+        )
+
+    def _execute_worker_prompt(
+        self,
+        *,
+        request: RouteRequest,
+        capability: Capability,
+        models: Sequence[Mapping[str, Any]],
+        prompt: str,
+        timeout_seconds: int,
+        environment: Mapping[str, str],
+    ) -> tuple[str, str, Mapping[str, int]]:
+        last_error: Exception | None = None
+        worker_input_tokens = 0
+        worker_output_tokens = 0
+        for index, model_entry in enumerate(models):
+            command = self._resolver.build_copilot_command(
+                model_entry["model"],
+                prompt,
+            )
+            try:
+                completed = self._subprocess_runner(
+                    command,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_seconds,
+                    check=False,
+                    cwd=request.context.cwd or None,
+                    env=environment,
+                )
+            except subprocess.TimeoutExpired:
+                raise
+            except OSError as exc:
+                last_error = exc
+                break
+
+            worker_input_tokens += _approximate_tokens(prompt)
+            worker_output_tokens += _approximate_tokens(completed.stdout)
+            if completed.returncode == 0:
+                return (
+                    self._resolver.validate_worker_output(completed.stdout),
+                    model_entry["model"],
+                    {
+                        "worker_input_tokens": worker_input_tokens,
+                        "worker_output_tokens": worker_output_tokens,
+                    },
+                )
+
+            details = (completed.stderr or completed.stdout or "").strip()
+            last_error = RuntimeError(
+                f"Copilot CLI failed with exit code {completed.returncode}: "
+                f"{details[:1000]}"
+            )
+            if (
+                index < len(models) - 1
+                and self._resolver.is_retryable_failure(details)
+            ):
+                record_retry_event(
+                    destination=self._telemetry_destination,
+                    retry_count=index + 1,
+                    route=capability.name,
+                    reason=details[:200],
+                )
+                continue
+            break
+
+        if last_error is not None:
+            raise last_error
+        raise RuntimeError("Worker execution failed without a specific error.")
+
+    def _worker_concurrency(self) -> int:
+        configured = os.getenv("COPILOT_ROUTER_WORKER_CONCURRENCY")
+        if configured:
+            try:
+                value = int(configured)
+            except ValueError:
+                value = DEFAULT_WORKER_CONCURRENCY
+            if value > 0:
+                return min(value, 8)
+        return DEFAULT_WORKER_CONCURRENCY
 
     def _wrap_worker_prompt(self, prompt: str, max_output_tokens: int) -> str:
         return (
@@ -1394,6 +1549,10 @@ def _worker_output_instruction(schema_name: str, request: RouteRequest) -> str:
         )
 
     raise DispatchConfigurationError(f"Unknown worker schema: {schema_name}")
+
+
+def _approximate_tokens(text: str) -> int:
+    return max(1, (len(text) + 3) // 4) if text else 0
 
 
 def _build_dispatcher_from_namespace(namespace: argparse.Namespace) -> RouterDispatcher:

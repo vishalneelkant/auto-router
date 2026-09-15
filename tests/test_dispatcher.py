@@ -75,6 +75,12 @@ class DispatcherTests(unittest.TestCase):
 
             first = dispatcher.execute(request)
             second = dispatcher.execute(request)
+            telemetry_events = [
+                json.loads(line)
+                for line in (Path(directory) / "telemetry.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            ]
 
         self.assertIsInstance(first, WorkerResult)
         self.assertEqual(first.summary, "Summarized source")
@@ -83,6 +89,20 @@ class DispatcherTests(unittest.TestCase):
         self.assertIsInstance(second, WorkerResult)
         self.assertTrue(second.payload["cache_hit"])
         self.assertEqual(executor.call_count, 1)
+        route_results = [
+            event
+            for event in telemetry_events
+            if event["event_type"] == "route_result"
+            and event.get("route") == "bulk-reader"
+        ]
+        self.assertEqual(len(route_results), 2)
+        self.assertEqual(route_results[0]["model"], "gpt-5-mini")
+        self.assertGreater(route_results[0]["estimated_source_tokens"], 0)
+        self.assertGreater(route_results[0]["worker_input_tokens"], 0)
+        self.assertGreater(route_results[0]["worker_output_tokens"], 0)
+        self.assertGreater(route_results[0]["returned_summary_tokens"], 0)
+        self.assertEqual(route_results[1]["worker_input_tokens"], 0)
+        self.assertEqual(route_results[1]["worker_output_tokens"], 0)
 
     def test_malformed_output_returns_fallback(self):
         with tempfile.TemporaryDirectory() as repo:
@@ -163,6 +183,57 @@ class DispatcherTests(unittest.TestCase):
         self.assertIn("suggested_operations", result.payload)
         self.assertIn("query", result.payload)
         self.assertIn("paths", result.payload)
+        self.assertEqual(result.payload["availability"]["mode"], "optimistic")
+        self.assertEqual(
+            result.payload["availability"]["on_unavailable"],
+            "use_fallback",
+        )
+        fallback = result.payload["fallback"]
+        self.assertEqual(fallback["execution_kind"], "fallback")
+        self.assertEqual(fallback["capability"], "primary-model-fallback")
+        self.assertEqual(
+            fallback["reason_code"],
+            "knowledge_graph_unavailable",
+        )
+        self.assertEqual(fallback["operation"], "search")
+        self.assertEqual(fallback["risk"], "low")
+        self.assertEqual(fallback["references"], ["src/example.py:12"])
+        self.assertTrue(fallback["guidance"])
+
+    def test_graph_host_action_records_available_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory) / "telemetry.jsonl"
+            request = self._request(
+                operation=Operation.SEARCH,
+                risk=Risk.LOW,
+                intent="Locate dependency impact callers graph",
+            )
+            dispatcher = RouterDispatcher(
+                worker_executor=mock.Mock(),
+                subprocess_runner=mock.Mock(),
+                telemetry_destination=destination,
+            )
+
+            dispatcher.execute(request)
+            events = [
+                json.loads(line)
+                for line in destination.read_text(encoding="utf-8").splitlines()
+            ]
+
+        route_result = next(
+            event for event in events if event["event_type"] == "route_result"
+        )
+        self.assertEqual(route_result["host_tool_family"], "code-review-graph")
+        self.assertTrue(route_result["fallback_available"])
+        self.assertEqual(
+            route_result["embedded_fallback_capability"],
+            "primary-model-fallback",
+        )
+        self.assertEqual(
+            route_result["embedded_fallback_trigger"],
+            "host_tool_unavailable",
+        )
+        self.assertFalse(route_result["fallback_used"])
 
     def test_parallel_host_action_payload(self):
         request = self._request(
@@ -361,6 +432,11 @@ class DispatcherTests(unittest.TestCase):
 
         self.assertIsNone(
             result.payload["suggested_operations"][0]["arguments"]["changed_files"]
+        )
+        self.assertEqual(result.payload["fallback"]["paths"], [])
+        self.assertEqual(
+            result.payload["fallback"]["query"],
+            "Locate dependency impact callers graph",
         )
 
     def test_large_summary_worker_chunks_and_combines_results(self):

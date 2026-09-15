@@ -1,0 +1,132 @@
+{
+  "hook_cases": [
+    {
+      "name": "small-file-allowed",
+      "lines": 350,
+      "tool_name": "view",
+      "tool_args": {},
+      "expected_decision": "allow"
+    },
+    {
+      "name": "large-full-read-denied",
+      "lines": 351,
+      "tool_name": "view",
+      "tool_args": {},
+      "expected_decision": "deny"
+    },
+    {
+      "name": "large-targeted-read-allowed",
+      "lines": 351,
+      "tool_name": "view",
+      "tool_args": {
+        "view_range": [100, 120]
+      },
+      "expected_decision": "allow"
+    },
+    {
+      "name": "non-view-tool-allowed",
+      "lines": 351,
+      "tool_name": "rg",
+      "tool_args": {},
+      "expected_decision": "allow"
+    },
+    {
+      "name": "nested-worker-allowed",
+      "lines": 351,
+      "tool_name": "view",
+      "tool_args": {},
+      "nested_worker": true,
+      "expected_decision": "allow"
+    }
+  ],
+  "routing_cases": [
+    {
+      "name": "large-read-to-bulk-reader",
+      "operation": "read",
+      "risk": "low",
+      "intent": "Summarize this large source file",
+      "file_count": 1,
+      "line_count": 351,
+      "token_count": 9000,
+      "expected_capability": "bulk-reader",
+      "expected_execution_kind": "worker"
+    },
+    {
+      "name": "repetitive-generation-to-bulk-writer",
+      "operation": "generate",
+      "risk": "low",
+      "intent": "Generate repetitive boilerplate from this reference",
+      "file_count": 1,
+      "line_count": 40,
+      "token_count": 300,
+      "reference_count": 1,
+      "expected_capability": "bulk-writer",
+      "expected_execution_kind": "worker"
+    },
+    {
+      "name": "structural-analysis-to-knowledge-graph",
+      "operation": "search",
+      "risk": "low",
+      "intent": "Find callers and dependency impact",
+      "file_count": 1,
+      "line_count": 40,
+      "token_count": 300,
+      "expected_capability": "knowledge-graph",
+      "expected_execution_kind": "host_action",
+      "expected_fallback_reason": "knowledge_graph_unavailable",
+      "expected_graph_operations": 2
+    },
+    {
+      "name": "architecture-to-knowledge-graph",
+      "operation": "architecture",
+      "risk": "low",
+      "intent": "Explain the component architecture and impact boundaries",
+      "file_count": 1,
+      "line_count": 40,
+      "token_count": 300,
+      "expected_capability": "knowledge-graph",
+      "expected_execution_kind": "host_action",
+      "expected_fallback_reason": "knowledge_graph_unavailable",
+      "expected_graph_operations": 3
+    },
+    {
+      "name": "debugging-to-primary-fallback",
+      "operation": "debug",
+      "risk": "low",
+      "intent": "Debug the failing request flow",
+      "file_count": 1,
+      "line_count": 40,
+      "token_count": 300,
+      "expected_capability": "primary-model-fallback",
+      "expected_execution_kind": "fallback"
+    },
+    {
+      "name": "high-risk-to-primary-fallback",
+      "operation": "generate",
+      "risk": "high",
+      "intent": "Generate repetitive boilerplate from this reference",
+      "file_count": 1,
+      "line_count": 40,
+      "token_count": 300,
+      "reference_count": 1,
+      "expected_capability": "primary-model-fallback",
+      "expected_execution_kind": "fallback"
+    }
+  ],
+  "worker_case": {
+    "name": "summary-golden-quality",
+    "summary": "The fixture contains three exported classes: Alpha, Beta, and Gamma.",
+    "references": [
+      "fixture.py:1-12"
+    ],
+    "expected_facts": [
+      "three exported classes",
+      "Alpha",
+      "Beta",
+      "Gamma"
+    ],
+    "expected_references": [
+      "fixture.py:1-12"
+    ]
+  }
+}
