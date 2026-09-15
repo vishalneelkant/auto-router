@@ -46,10 +46,11 @@ class RouterGainTests(unittest.TestCase):
             ]
         )
 
-        self.assertIn("Primary context avoided:       900", output)
-        self.assertIn("Net tokens saved:              -200", output)
+        self.assertIn("Primary context tokens saved:  900", output)
+        self.assertIn("Combined volume vs. source:    -200", output)
         self.assertIn(
-            "Net tokens saved        = source tokens - end-to-end routed usage",
+            "Use 'Primary context tokens saved' above as the meaningful savings "
+            "number",
             output,
         )
 

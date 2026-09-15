@@ -530,29 +530,47 @@ def print_human_report(report: dict[str, Any]) -> None:
         print(f"Average duration:             {operations['average_duration_ms']:.1f} ms")
 
     print()
-    print("Estimated Token Flow")
-    print("--------------------")
-    print(f"Source tokens:                 {_format_tokens(tokens['source_tokens'])}")
-    print(f"Worker input tokens:           {_format_tokens(tokens['worker_input_tokens'])}")
-    print(f"Worker output tokens:          {_format_tokens(tokens['worker_output_tokens'])}")
-    print(f"Returned summary tokens:       {_format_tokens(tokens['returned_summary_tokens'])}")
-    print(f"Worker processing tokens:      {_format_tokens(tokens['worker_processing_tokens'])}")
-    print(f"End-to-end routed tokens:      {_format_tokens(tokens['end_to_end_routed_tokens'])}")
-    print(f"Primary context avoided:       {_format_tokens(tokens['primary_context_avoided'])}")
+    print("What You Actually Saved (Primary/Parent Session)")
+    print("-------------------------------------------------")
+    print(f"Source tokens (would have loaded): {_format_tokens(tokens['source_tokens'])}")
+    print(f"Returned summary tokens (actually loaded): {_format_tokens(tokens['returned_summary_tokens'])}")
+    print(f"Primary context tokens saved:  {_format_tokens(tokens['primary_context_avoided'])}")
     print(f"Primary context reduction:     {_format_percent(tokens['primary_reduction_percent'])}")
-    print(f"Net tokens saved:              {_format_tokens(tokens['net_tokens_saved'], signed=True)}")
-    print(f"Net savings:                   {_format_percent(tokens['net_savings_percent'])}")
+    print(
+        "This is the real, direct benefit: fewer tokens occupy your primary "
+        "session's context window, leaving more room for reasoning."
+    )
 
     print()
-    print("How savings are calculated")
-    print("---------------------------")
-    print("Primary context avoided = source tokens - returned summary tokens")
-    print("Worker processing       = worker input tokens + worker output tokens")
-    print("End-to-end routed usage = worker processing + returned summary tokens")
-    print("Net tokens saved        = source tokens - end-to-end routed usage")
+    print("Worker Session Cost (separate model session, not your context window)")
+    print("-----------------------------------------------------------------------")
+    print(f"Worker input tokens:           {_format_tokens(tokens['worker_input_tokens'])}")
+    print(f"Worker output tokens:          {_format_tokens(tokens['worker_output_tokens'])}")
+    print(f"Worker processing tokens:      {_format_tokens(tokens['worker_processing_tokens'])}")
     print(
-        "A positive primary reduction can coexist with negative net savings "
-        "because the worker is an additional model session."
+        "These tokens are spent in a separate, typically cheaper worker model "
+        "session. They are not deducted from your primary session's context "
+        "window, so they should not be netted against primary context tokens "
+        "saved as if they were the same currency."
+    )
+
+    print()
+    print("Combined Token Volume (diagnostic only, not a cost or savings figure)")
+    print("-----------------------------------------------------------------------")
+    print(f"End-to-end routed tokens:      {_format_tokens(tokens['end_to_end_routed_tokens'])}")
+    print(
+        f"Combined volume vs. source:    "
+        f"{_format_tokens(tokens['net_tokens_saved'], signed=True)} "
+        f"({_format_percent(tokens['net_savings_percent'])})"
+    )
+    print(
+        "This compares total tokens processed across BOTH sessions (worker + "
+        "primary) against the raw source size. Because the worker model is "
+        "usually billed at a much lower rate than the primary model, a negative "
+        "number here does NOT mean you spent more money or lost value -- it "
+        "means more total tokens were processed, mostly by the cheaper worker. "
+        "Use 'Primary context tokens saved' above as the meaningful savings "
+        "number; treat this section as a diagnostic, not a savings claim."
     )
 
     print()
