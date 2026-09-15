@@ -1,6 +1,6 @@
 # Copilot Router
 
-Copilot Router is a GitHub Copilot CLI plugin MVP that reduces large direct file reads. It blocks full-file `view` requests above 350 lines, guides Copilot to the `bulk-reader` skill, and delegates bounded summaries to a nested authenticated Copilot CLI process.
+Copilot Router is a context-aware GitHub Copilot CLI plugin. It makes deterministic routing decisions from task risk, operation, file size, estimated context use, references, and independent task count. It can delegate bounded work to authenticated worker models or return structured actions for the parent Copilot session.
 
 ## Requirements
 
@@ -29,6 +29,19 @@ copilot-router/
 │   ├── bulk-reader/SKILL.md
 │   └── bulk-writer/SKILL.md
 ├── com.github.copilot/hooks/hooks.json
+├── config/
+│   └── capabilities.yaml
+├── router/
+│   ├── contracts.py
+│   ├── registry.py
+│   ├── context.py
+│   ├── policy.py
+│   ├── dispatcher.py
+│   ├── validation.py
+│   ├── cache.py
+│   ├── telemetry.py
+│   ├── classifier.py
+│   └── cli.py
 ├── scripts/
 │   ├── bulk_read.sh
 │   ├── bulk_write.sh
@@ -47,7 +60,50 @@ Load the plugin for a local session:
 copilot --plugin-dir .\copilot-router
 ```
 
-The hook is intentionally limited to the `view` tool. Small files and targeted line ranges are allowed. A full-file read above 350 lines is denied with recovery guidance.
+The hook is intentionally limited to the `view` tool. Small files and targeted line ranges are allowed. Full-file reads are evaluated by the shared policy engine; the default bulk-read gate is above 350 lines, at least 3 files, or approximately 7000 tokens.
+
+## Routing Engine
+
+Route a task without executing it:
+
+```powershell
+python .\copilot-router\router\cli.py route `
+  --operation search `
+  --risk low `
+  --intent "Find callers and dependency impact" `
+  --paths .\src\Service.java
+```
+
+Route and execute the selected action:
+
+```powershell
+python .\copilot-router\router\cli.py execute `
+  --operation read `
+  --risk low `
+  --expected-output summary `
+  --question "Explain the request flow" `
+  --paths .\src\Service.java .\src\Handler.java .\src\Client.java
+```
+
+Both commands emit one versioned JSON object. Result kinds are:
+
+- `worker`: validated output from `bulk-reader` or `bulk-writer`.
+- `host_action`: a structured knowledge-graph or parallel-agent action for the parent session.
+- `fallback`: the parent model must handle the task directly.
+
+The parent retains debugging, architectural judgment, precise edits, high-risk or sensitive work, applying generated code, and final verification.
+
+### Deterministic routes
+
+| Route | Typical selection |
+| --- | --- |
+| `bulk-reader` | Large or multi-file read, search, or review |
+| `bulk-writer` | Low/medium-risk repetitive generation grounded by references |
+| `knowledge-graph` | Structural search, callers, dependencies, impact, architecture |
+| `parallel-agents` | Two or more explicitly independent work items |
+| `primary-model-fallback` | Ambiguous, debugging, precise-edit, sensitive, binary, high-risk, or unmatched work |
+
+Thresholds, timeouts, result schemas, risk ceilings, and execution kinds are configured in `config/capabilities.yaml`.
 
 ## Delegated Reads
 
@@ -67,13 +123,43 @@ Windows PowerShell:
   --paths src/service.py src/client.py
 ```
 
-The script selects the `bulk-reader` logical profile. The resolver tries models in priority order from `workers/profiles.yaml` and invokes Copilot CLI with the selected model.
+The script creates a routed request. If eligible, the dispatcher selects the `bulk-reader` logical profile, checks the cache, invokes Copilot CLI, validates the summary schema, and emits a `worker` result.
 
-The resolver keeps each Copilot prompt below 7000 characters because the current CLI invocation passes the prompt as a command-line argument. Larger corpora are split into bounded chunks and summarized independently. Chunking supports large files but can increase worker token usage.
+The router keeps each Copilot prompt below the practical command-line limit. Large summary requests are split into independently validated chunks and combined; generation requests that cannot be packaged safely return a typed fallback instead of silently truncating references.
+
+## Knowledge Graph and Parallel Agents
+
+These routes execute in the parent Copilot host, not in nested workers. A `host_action` result contains the query, paths, suggested graph operations, or independent task descriptions. The parent invokes the appropriate `code-review-graph` tools or agents and remains responsible for merging and verifying results.
+
+## Cache and Privacy
+
+Validated worker results are cached by schema/capability version, normalized request metadata, repository identity, working marker, and file content hashes. Raw source and prompts are not persisted. Sensitive paths and binary inputs bypass delegation and caching.
+
+The default cache location is:
+
+```text
+%USERPROFILE%\.copilot-router\cache
+```
+
+Relevant settings include `COPILOT_ROUTER_CACHE_DIR`, `COPILOT_ROUTER_CACHE_DISABLED`, `COPILOT_ROUTER_CACHE_BYPASS`, `COPILOT_ROUTER_CACHE_TTL_SECONDS`, and `COPILOT_ROUTER_CACHE_MAX_BYTES`.
+
+## Telemetry
+
+Routing telemetry is redacted and excludes source, prompts, worker responses, credentials, and secrets. It records route decisions, duration, cache state, retry/validation/fallback outcomes, and token estimates in:
+
+```text
+%USERPROFILE%\.copilot-router\telemetry.jsonl
+```
+
+`router_gain.py` reports route counts, success and fallback rates, cache hits, validation failures, retries, latency, and token estimates. Existing `metrics.jsonl` events remain supported.
+
+## Classifier Extension
+
+`router/classifier.py` defines a disabled classifier boundary for a later release. Deterministic policy remains authoritative. A future classifier may only suggest a route for eligible low-confidence requests and must meet a configured confidence threshold; failure returns to the parent model.
 
 ## Delegated Writes
 
-Bulk-writer is for predictable, reference-based boilerplate only. It returns candidate content for review; it does not overwrite source files.
+Bulk-writer is for predictable, reference-based boilerplate only. It returns a schema-validated candidate inside a JSON result; it does not overwrite source files.
 
 ```powershell
 .\copilot-router\scripts\bulk_write.ps1 `
@@ -112,12 +198,43 @@ python -m unittest discover -s copilot-router\tests -p "test_*.py" -v
 
 The tests mock Copilot subprocess execution. They do not consume Copilot quota or send source files to an external API.
 
+## Token Usage Estimates
+
+Each successful delegation records an estimated event in:
+
+```text
+%USERPROFILE%\.copilot-router\metrics.jsonl
+```
+
+Override the location for a session or test:
+
+```powershell
+$env:COPILOT_ROUTER_METRICS_FILE = "$PWD\router-metrics.jsonl"
+```
+
+View an `rtk gain`-style summary:
+
+```powershell
+python .\copilot-router\scripts\router_gain.py
+```
+
+The report includes:
+
+- Estimated source tokens delegated to workers.
+- Estimated worker input and output tokens.
+- Estimated primary-context tokens avoided by returning a summary.
+- Estimated primary-context reduction percentage.
+- Estimated total token change, including worker input, worker output, and the summary returned to the primary agent.
+
+These values use the rough estimate of four characters per token. They are not exact Copilot billing or quota measurements. A positive primary reduction can coexist with a positive total token change because the worker is an additional Copilot session.
+
 ## Limitations
 
-- The nested worker is a second Copilot CLI process and may consume additional Copilot quota.
-- The prompt-size limit is conservative because the current resolver uses `--prompt <text>`.
+- Nested workers are additional Copilot CLI processes and may consume additional quota.
+- Context usage is estimated when the parent does not supply an explicit percentage.
 - Bulk-writer does not write candidate files automatically.
 - Bash scripts require Bash or WSL on Windows; use the PowerShell wrappers on Windows.
-- A live smoke test requires an existing Copilot login and confirmed model identifiers.
+- Host-action results require the parent agent to invoke graph tools or subagents.
+- A live worker smoke test requires an existing Copilot login and available model identifiers.
 
 To disable the plugin, remove `--plugin-dir .\copilot-router` from the Copilot invocation or disable the installed plugin through Copilot CLI plugin management.

@@ -74,6 +74,66 @@ class CheckFileSizeTests(unittest.TestCase):
         finally:
             Path(path).unlink()
 
+    def test_allows_view_range_large_file_read(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as file:
+            file.write("line\n" * 351)
+            path = file.name
+
+        try:
+            _, result = self.run_hook(
+                {
+                    "toolName": "view",
+                    "toolArgs": {"path": path, "view_range": [1, 10]},
+                }
+            )
+            self.assertEqual(result["permissionDecision"], "allow")
+        finally:
+            Path(path).unlink()
+
+    def test_allows_serialized_view_range_large_file_read(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as file:
+            file.write("line\n" * 351)
+            path = file.name
+
+        try:
+            _, result = self.run_hook(
+                {
+                    "toolName": "view",
+                    "toolArgs": {"path": path, "viewRange": "[1,10]"},
+                }
+            )
+            self.assertEqual(result["permissionDecision"], "allow")
+        finally:
+            Path(path).unlink()
+
+    def test_allows_nested_camel_case_range(self):
+        self.assertTrue(
+            check_file_size.is_targeted_read(
+                {"viewRange": {"startLine": 1, "endLine": 10}}
+            )
+        )
+
+    def test_allows_deeply_nested_runtime_range(self):
+        self.assertTrue(
+            check_file_size.is_targeted_read(
+                {
+                    "input": {
+                        "options": {
+                            "viewRange": {
+                                "startLine": 1,
+                                "endLine": 10,
+                            }
+                        }
+                    }
+                }
+            )
+        )
+        self.assertTrue(
+            check_file_size.is_targeted_read(
+                {"range": {"lineStart": 1, "lineEnd": 10}}
+            )
+        )
+
     def test_nested_worker_is_allowed(self):
         _, result = self.run_hook({}, nested="1")
         self.assertEqual(result["permissionDecision"], "allow")

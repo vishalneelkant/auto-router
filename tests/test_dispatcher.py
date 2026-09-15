@@ -1,0 +1,496 @@
+import contextlib
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROUTER_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROUTER_DIR))
+
+from router.contracts import ExecutionKind, FallbackResult, HostActionResult, Operation, Risk, RouteRequest, RoutingContext, WorkerResult
+from router.dispatcher import RouterDispatcher, build_parser, build_request_from_cli
+from router.dispatcher import main as dispatcher_main
+from router.cache import RouterCache
+
+
+class DispatcherTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.base_context = RoutingContext(
+            repository="demo",
+            cwd=r"C:\demo",
+            branch="main",
+            file_count=1,
+            line_count=20,
+            token_count=80,
+            total_bytes=320,
+            estimated_context_tokens=80,
+            context_usage_percent=8.0,
+            independent_task_count=0,
+            has_reference_pattern=False,
+            contains_binary=False,
+            contains_sensitive_paths=False,
+            explicit_context_usage=False,
+            reference_count=0,
+            has_uncommitted_changes=False,
+            has_untracked_files=False,
+        )
+
+    def test_worker_success_and_cache_hit(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as repo:
+            root = Path(repo)
+            sources = []
+            for index in range(3):
+                source = root / f"sample{index}.py"
+                source.write_text("print('hello')\n", encoding="utf-8")
+                sources.append(source)
+
+            cache = RouterCache(directory, ttl_seconds=60, max_total_bytes=100000)
+            worker_output = json.dumps(
+                {
+                    "schema_version": 1,
+                    "kind": "summary",
+                    "summary": "Summarized source",
+                    "references": ["sample.py:1"],
+                }
+            )
+
+            executor = mock.Mock(return_value=(worker_output, "gpt-5-mini"))
+            dispatcher = RouterDispatcher(
+                cache=cache,
+                worker_executor=executor,
+                subprocess_runner=mock.Mock(),
+                telemetry_destination=Path(directory) / "telemetry.jsonl",
+            )
+
+            request = self._worker_request(
+                root,
+                paths=sources,
+                operation=Operation.READ,
+                intent="Summarize this file",
+            )
+
+            first = dispatcher.execute(request)
+            second = dispatcher.execute(request)
+
+        self.assertIsInstance(first, WorkerResult)
+        self.assertEqual(first.summary, "Summarized source")
+        self.assertEqual(first.payload["worker_output"]["kind"], "summary")
+        self.assertTrue(first.payload["cache_hit"] is False)
+        self.assertIsInstance(second, WorkerResult)
+        self.assertTrue(second.payload["cache_hit"])
+        self.assertEqual(executor.call_count, 1)
+
+    def test_malformed_output_returns_fallback(self):
+        with tempfile.TemporaryDirectory() as repo:
+            root = Path(repo)
+            sources = []
+            for index in range(3):
+                source = root / f"sample{index}.py"
+                source.write_text("print('hello')\n", encoding="utf-8")
+                sources.append(source)
+
+            dispatcher = RouterDispatcher(
+                worker_executor=mock.Mock(return_value=("not json", "gpt-5-mini")),
+                subprocess_runner=mock.Mock(),
+                telemetry_destination=root / "telemetry.jsonl",
+            )
+
+            request = self._worker_request(
+                root,
+                paths=sources,
+                operation=Operation.READ,
+                intent="Summarize this file",
+            )
+
+            result = dispatcher.execute(request)
+
+        self.assertIsInstance(result, FallbackResult)
+        self.assertTrue(result.payload["fallback_required"])
+        self.assertIn("validation failed", result.summary.lower())
+
+    def test_timeout_returns_fallback(self):
+        with tempfile.TemporaryDirectory() as repo:
+            root = Path(repo)
+            sources = []
+            for index in range(3):
+                source = root / f"sample{index}.py"
+                source.write_text("print('hello')\n", encoding="utf-8")
+                sources.append(source)
+
+            def timeout_executor(*args, **kwargs):
+                raise subprocess.TimeoutExpired(cmd="copilot", timeout=1)
+
+            dispatcher = RouterDispatcher(
+                worker_executor=timeout_executor,
+                subprocess_runner=mock.Mock(),
+                telemetry_destination=root / "telemetry.jsonl",
+            )
+
+            request = self._worker_request(
+                root,
+                paths=sources,
+                operation=Operation.READ,
+                intent="Summarize this file",
+            )
+
+            result = dispatcher.execute(request)
+
+        self.assertIsInstance(result, FallbackResult)
+        self.assertIn("timed out", result.summary.lower())
+
+    def test_graph_host_action_payload(self):
+        request = self._request(
+            operation=Operation.SEARCH,
+            risk=Risk.LOW,
+            intent="Locate dependency impact callers graph",
+            references=("src/example.py:12",),
+        )
+
+        dispatcher = RouterDispatcher(
+            worker_executor=mock.Mock(),
+            subprocess_runner=mock.Mock(),
+        )
+        decision = dispatcher.route(request)
+        result = dispatcher.execute(request)
+
+        self.assertEqual(decision.execution_kind, ExecutionKind.HOST_ACTION)
+        self.assertIsInstance(result, HostActionResult)
+        self.assertEqual(result.payload["action_kind"], "knowledge_graph")
+        self.assertIn("suggested_operations", result.payload)
+        self.assertIn("query", result.payload)
+        self.assertIn("paths", result.payload)
+
+    def test_parallel_host_action_payload(self):
+        request = self._request(
+            operation=Operation.TEST,
+            risk=Risk.LOW,
+            independent_task_count=2,
+            independent_tasks=[
+                {"title": "Task 1", "instruction": "Check tests"},
+                {"title": "Task 2", "instruction": "Check docs"},
+            ],
+            intent="Run two independent investigations",
+        )
+
+        dispatcher = RouterDispatcher(
+            worker_executor=mock.Mock(),
+            subprocess_runner=mock.Mock(),
+        )
+        result = dispatcher.execute(request)
+
+        self.assertIsInstance(result, HostActionResult)
+        self.assertEqual(result.payload["action_kind"], "parallel")
+        self.assertEqual(len(result.payload["independent_tasks"]), 2)
+        self.assertIn("execution_guidance", result.payload)
+
+    def test_primary_fallback(self):
+        request = self._request(
+            operation=Operation.EDIT,
+            risk=Risk.HIGH,
+            intent="Make a precise edit",
+        )
+
+        dispatcher = RouterDispatcher(
+            worker_executor=mock.Mock(),
+            subprocess_runner=mock.Mock(),
+        )
+        result = dispatcher.execute(request)
+
+        self.assertIsInstance(result, FallbackResult)
+        self.assertTrue(result.payload["fallback_required"])
+        self.assertEqual(result.capability, "primary-model-fallback")
+        self.assertIn("request risk is high", result.summary.lower())
+
+    def test_cli_route_and_execute_from_request_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_file = root / "request.json"
+            request = self._request(
+                operation=Operation.SEARCH,
+                risk=Risk.LOW,
+                intent="Locate dependency impact callers graph",
+                references=("src/example.py:12",),
+            )
+            request_file.write_text(
+                json.dumps(request.to_dict()),
+                encoding="utf-8",
+            )
+
+            route_stdout = io.StringIO()
+            with contextlib.redirect_stdout(route_stdout):
+                route_code = dispatcher_main(["route", "--request-file", str(request_file)])
+
+            execute_stdout = io.StringIO()
+            with contextlib.redirect_stdout(execute_stdout):
+                execute_code = dispatcher_main(["execute", "--request-file", str(request_file)])
+
+        route_output = json.loads(route_stdout.getvalue())
+        execute_output = json.loads(execute_stdout.getvalue())
+        self.assertEqual(route_code, 0)
+        self.assertEqual(route_output["execution_kind"], "host_action")
+        self.assertEqual(execute_code, 0)
+        self.assertEqual(execute_output["execution_kind"], "host_action")
+        self.assertEqual(execute_output["capability"], "knowledge-graph")
+
+    def test_cli_preserves_parallel_task_descriptions(self):
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            exit_code = dispatcher_main(
+                [
+                    "execute",
+                    "--operation",
+                    "test",
+                    "--risk",
+                    "low",
+                    "--intent",
+                    "Run independent checks",
+                    "--independent-task-count",
+                    "2",
+                    "--independent-task",
+                    "Run unit tests",
+                    "--independent-task",
+                    "Check documentation",
+                ]
+            )
+
+        output = json.loads(stdout.getvalue())
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            output["payload"]["independent_tasks"],
+            ["Run unit tests", "Check documentation"],
+        )
+
+    def test_request_file_path_override_recollects_context(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            small = root / "small.py"
+            large = root / "large.py"
+            small.write_text("one line\n", encoding="utf-8")
+            large.write_text("line\n" * 400, encoding="utf-8")
+            request = self._worker_request(
+                root,
+                paths=[small],
+                operation=Operation.READ,
+                intent="Summarize this file",
+            )
+            request_file = root / "request.json"
+            request_file.write_text(json.dumps(request.to_dict()), encoding="utf-8")
+            namespace = build_parser().parse_args(
+                [
+                    "route",
+                    "--request-file",
+                    str(request_file),
+                    "--paths",
+                    str(large),
+                ]
+            )
+
+            overridden = build_request_from_cli(namespace)
+
+        self.assertEqual(overridden.context.file_count, 1)
+        self.assertEqual(overridden.context.line_count, 400)
+        self.assertEqual(overridden.payload["paths"], [str(large.resolve())])
+
+    def test_convenience_request_file_path_override_recollects_context(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            small = root / "small.py"
+            large = root / "large.py"
+            small.write_text("one line\n", encoding="utf-8")
+            large.write_text("line\n" * 400, encoding="utf-8")
+            request_file = root / "request.json"
+            request_file.write_text(
+                json.dumps(
+                    {
+                        "operation": "read",
+                        "risk": "low",
+                        "intent": "Summarize this file",
+                        "paths": [str(small)],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            namespace = build_parser().parse_args(
+                [
+                    "route",
+                    "--request-file",
+                    str(request_file),
+                    "--paths",
+                    str(large),
+                ]
+            )
+
+            overridden = build_request_from_cli(namespace)
+
+        self.assertEqual(overridden.context.line_count, 400)
+        self.assertEqual(overridden.payload["paths"], [str(large.resolve())])
+
+    def test_graph_query_operation_has_required_pattern(self):
+        request = self._request(
+            operation=Operation.SEARCH,
+            risk=Risk.LOW,
+            intent="Locate dependency impact callers graph",
+            references=("src/example.py:12",),
+        )
+        dispatcher = RouterDispatcher(
+            worker_executor=mock.Mock(),
+            subprocess_runner=mock.Mock(),
+        )
+
+        result = dispatcher.execute(request)
+        query_operation = result.payload["suggested_operations"][1]
+
+        self.assertEqual(query_operation["arguments"]["pattern"], "file_summary")
+
+    def test_graph_change_detection_autodetects_without_paths(self):
+        request = self._request(
+            operation=Operation.SEARCH,
+            risk=Risk.LOW,
+            intent="Locate dependency impact callers graph",
+        )
+        dispatcher = RouterDispatcher(
+            worker_executor=mock.Mock(),
+            subprocess_runner=mock.Mock(),
+        )
+
+        result = dispatcher.execute(request)
+
+        self.assertIsNone(
+            result.payload["suggested_operations"][0]["arguments"]["changed_files"]
+        )
+
+    def test_large_summary_worker_chunks_and_combines_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "large.py"
+            source.write_text("print('large payload')\n" * 400, encoding="utf-8")
+            completed = mock.Mock(
+                returncode=0,
+                stdout=json.dumps(
+                    {
+                        "schema_version": 1,
+                        "kind": "summary",
+                        "summary": "Chunk summary",
+                        "references": ["large.py:1"],
+                    }
+                ),
+                stderr="",
+            )
+            runner = mock.Mock(return_value=completed)
+            dispatcher = RouterDispatcher(
+                cache=RouterCache(
+                    root / "cache",
+                    ttl_seconds=60,
+                    max_total_bytes=100000,
+                ),
+                subprocess_runner=runner,
+                telemetry_destination=root / "telemetry.jsonl",
+            )
+            request = build_request_from_cli(
+                build_parser().parse_args(
+                    [
+                        "execute",
+                        "--operation",
+                        "read",
+                        "--risk",
+                        "low",
+                        "--intent",
+                        "Summarize this file",
+                        "--paths",
+                        str(source),
+                    ]
+                )
+            )
+
+            result = dispatcher.execute(request)
+
+        self.assertIsInstance(result, WorkerResult)
+        self.assertGreater(runner.call_count, 1)
+        self.assertIn("Chunk summary", result.summary)
+
+    def _request(
+        self,
+        *,
+        operation: Operation,
+        risk: Risk,
+        intent: str | None = None,
+        references: tuple[str, ...] = (),
+        independent_task_count: int = 0,
+        independent_tasks: list[object] | None = None,
+    ) -> RouteRequest:
+        payload: dict[str, object] = {}
+        if independent_tasks is not None:
+            payload["independent_tasks"] = independent_tasks
+        return RouteRequest(
+            schema_version=1,
+            request_id="req-1",
+            operation=operation,
+            risk=risk,
+            context=RoutingContext(
+                repository="demo",
+                cwd=r"C:\demo",
+                branch="main",
+                file_count=1,
+                line_count=20,
+                token_count=80,
+                total_bytes=320,
+                estimated_context_tokens=80,
+                context_usage_percent=8.0,
+                independent_task_count=independent_task_count,
+                has_reference_pattern=bool(references),
+                contains_binary=False,
+                contains_sensitive_paths=False,
+                explicit_context_usage=False,
+                reference_count=len(references),
+                has_uncommitted_changes=False,
+                has_untracked_files=False,
+            ),
+            references=references,
+            payload=payload,
+            intent=intent,
+        )
+
+    def _worker_request(
+        self,
+        root: Path,
+        *,
+        paths: list[Path],
+        operation: Operation,
+        intent: str,
+    ) -> RouteRequest:
+        return RouteRequest(
+            schema_version=1,
+            request_id="req-worker",
+            operation=operation,
+            risk=Risk.LOW,
+            context=RoutingContext(
+                repository="demo",
+                cwd=str(root),
+                branch="main",
+                file_count=len(paths),
+                line_count=20,
+                token_count=80,
+                total_bytes=320,
+                estimated_context_tokens=80,
+                context_usage_percent=8.0,
+                independent_task_count=0,
+                has_reference_pattern=False,
+                contains_binary=False,
+                contains_sensitive_paths=False,
+                explicit_context_usage=False,
+                reference_count=1,
+                has_uncommitted_changes=False,
+                has_untracked_files=False,
+            ),
+            references=("sample.py:1",),
+            payload={"paths": [str(path) for path in paths]},
+            intent=intent,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

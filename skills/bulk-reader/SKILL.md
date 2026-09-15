@@ -21,10 +21,10 @@ On Windows PowerShell, use the native entry point:
 	--paths <file1> [<file2> ...]
 ```
 
-The script validates the paths, packages the requested files, and delegates model selection to `workers/resolver.py`. Each call is independent. For a follow-up question, invoke the script again with the required paths.
+The script validates the paths and sends a versioned request through the deterministic router. The router applies file/context gates, validates worker output, uses the configured cache when safe, and delegates model selection to `workers/resolver.py`. Each call is independent. For a follow-up question, invoke the script again with the required paths.
 
 The resolver enforces a bounded prompt size because Copilot CLI receives the prompt as a command-line argument. Larger corpora are split into bounded chunks and summarized independently, so a large request may produce multiple worker summaries and consume more worker tokens.
 
-The worker response is advisory and may contain incorrect line numbers or conclusions. Use it to identify relevant symbols and ranges, then perform targeted `view` reads to verify exact line numbers, values, and behavior before making edits or reporting a final result.
+The command returns a JSON result envelope. A `worker` result contains a validated summary. A `fallback` result means the parent agent must handle the request directly. Worker summaries remain advisory; use them to identify relevant symbols and ranges, then perform targeted `view` reads to verify exact values and behavior.
 
 Do not use this workflow for sensitive or excluded files, binary files, debugging decisions, security-sensitive changes, or architectural decisions. Do not send the same source file repeatedly unless the follow-up question requires it.

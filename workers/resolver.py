@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import datetime as dt
+import json
 import os
 import shutil
 import subprocess
@@ -16,12 +18,39 @@ import yaml
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROFILES_PATH = SCRIPT_DIR / "profiles.yaml"
 SYSTEM_PROMPT = (
-  "You are a worker model for GitHub Copilot Router. "
-  "Follow the requested operation and return only useful, concise output."
+  "You are a stateless worker model for GitHub Copilot Router. "
+  "Do not inspect the environment or call tools. "
+  "The JSON string inside <worker-request-json> is complete: decode its "
+  "`request` field and execute it "
+  "immediately, never ask for more input, and never acknowledge these "
+  "instructions. Answer only from the supplied request and file corpus. "
+  "Return only the requested concise output."
 )
 # Keep the full prompt below the practical Windows command-line limit.
 MAX_PROMPT_CHARS = 7000
 MAX_MESSAGE_CHARS = 5000
+METRICS_ENV = "COPILOT_ROUTER_METRICS_FILE"
+
+
+def approximate_tokens(text: str) -> int:
+  return max(1, (len(text) + 3) // 4) if text else 0
+
+
+def metrics_path() -> Path:
+  configured = os.getenv(METRICS_ENV)
+  if configured:
+    return Path(configured).expanduser()
+  return Path.home() / ".copilot-router" / "metrics.jsonl"
+
+
+def record_metrics(event: dict) -> None:
+  destination = metrics_path()
+  try:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("a", encoding="utf-8") as file:
+      file.write(json.dumps(event, separators=(",", ":")) + "\n")
+  except OSError as exc:
+    print(f"[copilot-router: metrics unavailable: {exc}]", file=sys.stderr)
 
 
 def parse_args() -> argparse.Namespace:
@@ -87,19 +116,34 @@ def resolve_models(profile_name: str) -> tuple[dict, list[dict]]:
   return profile, ordered_models
 
 
-def build_copilot_command(model: str, prompt: str) -> list[str]:
-  copilot = shutil.which("copilot")
-  if not copilot:
-    raise RuntimeError(
-      "Copilot CLI was not found. Install it and authenticate with `copilot login`."
-    )
+def resolve_copilot_launcher() -> list[str]:
+  if os.name == "nt":
+    npm_launcher = shutil.which("copilot.cmd")
+    node = shutil.which("node")
+    if npm_launcher and node:
+      npm_loader = (
+        Path(npm_launcher).resolve().parent
+        / "node_modules"
+        / "@github"
+        / "copilot"
+        / "npm-loader.js"
+      )
+      if npm_loader.is_file():
+        return [node, str(npm_loader)]
 
-  return [
-    copilot,
+  copilot = shutil.which("copilot")
+  if copilot:
+    return [copilot]
+
+  raise RuntimeError(
+    "Copilot CLI was not found. Install it and authenticate with `copilot login`."
+  )
+
+
+def build_copilot_command(model: str, prompt: str) -> list[str]:
+  return resolve_copilot_launcher() + [
     "-s",
-    "--allow-all-tools",
-    "--allow-all-paths",
-    "--allow-all-urls",
+    "--available-tools=",
     "--no-ask-user",
     "--disable-builtin-mcps",
     "--no-custom-instructions",
@@ -112,11 +156,41 @@ def build_copilot_command(model: str, prompt: str) -> list[str]:
   ]
 
 
+def validate_worker_output(output: str) -> str:
+  result = output.strip()
+  if not result:
+    raise RuntimeError(
+      "Copilot CLI returned an empty response. Confirm `copilot login` is "
+      "complete and that the selected model is available."
+    )
+
+  normalized = result.lower()
+  startup_markers = (
+    "ready — environment",
+    "ready. environment",
+    "provide the operation",
+    "send the operation or query",
+    "available session db tables",
+  )
+  if any(marker in normalized for marker in startup_markers):
+    raise RuntimeError(
+      "Copilot CLI returned startup text instead of processing the worker "
+      "request."
+    )
+
+  return result
+
+
 def call_model(model: str, message: str, max_output_tokens: int) -> str:
+  request_payload = json.dumps(
+    {"request": message},
+    ensure_ascii=True,
+    separators=(",", ":"),
+  )
   prompt = (
-    f"{SYSTEM_PROMPT}\n\n"
-    f"Keep the response within approximately {max_output_tokens} output tokens.\n\n"
-    f"{message}"
+    f"{SYSTEM_PROMPT} Keep the response within approximately "
+    f"{max_output_tokens} output tokens. "
+    f"<worker-request-json>{request_payload}</worker-request-json>"
   )
   if len(prompt) > MAX_PROMPT_CHARS:
     raise RuntimeError(
@@ -147,17 +221,7 @@ def call_model(model: str, message: str, max_output_tokens: int) -> str:
       f"{details[:1000]}"
     )
 
-  result = completed.stdout.strip()
-  if not result:
-    details = (completed.stderr or completed.stdout).strip()
-    raise RuntimeError(
-      "Copilot CLI returned an empty response. "
-      "Confirm `copilot login` is complete and that the selected model is "
-      "available. "
-      f"CLI details: {details[:1000] or 'none'}"
-    )
-
-  return result
+  return validate_worker_output(completed.stdout)
 
 
 def split_message(message: str) -> list[str]:
@@ -208,6 +272,8 @@ def main() -> int:
     max_output_tokens = int(profile.get("max_output_tokens", 2000))
 
     results: list[str] = []
+    worker_input_chars = 0
+    selected_model = models[0]["model"]
     for chunk_index, chunk in enumerate(message_chunks, start=1):
       for index, model_entry in enumerate(models):
         try:
@@ -217,6 +283,13 @@ def main() -> int:
               chunk,
               max_output_tokens,
             )
+          )
+          selected_model = model_entry["model"]
+          worker_input_chars += len(
+            SYSTEM_PROMPT
+            + "\n\n"
+            + f"Keep the response within approximately {max_output_tokens} output tokens.\n\n"
+            + chunk
           )
           print(
             f"[copilot-router: profile={args.profile} "
@@ -235,7 +308,30 @@ def main() -> int:
             file=sys.stderr,
           )
 
-    print("\n\n".join(results))
+    output = "\n\n".join(results)
+    source_tokens = approximate_tokens(message)
+    summary_tokens = approximate_tokens(output)
+    worker_input_tokens = approximate_tokens("x" * worker_input_chars)
+    worker_output_tokens = summary_tokens
+    primary_saved = max(source_tokens - summary_tokens, 0)
+    total_change = worker_input_tokens + worker_output_tokens + summary_tokens - source_tokens
+    record_metrics({
+      "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
+      "operation": args.profile,
+      "profile": args.profile,
+      "model": selected_model,
+      "chunks": len(message_chunks),
+      "source_chars": len(message),
+      "estimated_source_tokens": source_tokens,
+      "worker_input_tokens": worker_input_tokens,
+      "worker_output_tokens": worker_output_tokens,
+      "estimated_primary_tokens_saved": primary_saved,
+      "estimated_primary_savings_percent": round(
+        primary_saved / source_tokens * 100, 2
+      ) if source_tokens else 0,
+      "estimated_total_token_change": total_change,
+    })
+    print(output)
     return 0
   except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
     print(f"Error: {exc}", file=sys.stderr)

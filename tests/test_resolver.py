@@ -30,12 +30,18 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(models[0]["model"], "test-model")
 
     def test_builds_authenticated_copilot_command(self):
-        with mock.patch.object(resolver.shutil, "which", return_value="copilot"):
+        with mock.patch.object(
+            resolver,
+            "resolve_copilot_launcher",
+            return_value=["copilot"],
+        ):
             command = resolver.build_copilot_command("test-model", "test prompt")
 
         self.assertIn("-s", command)
         self.assertIn("--no-ask-user", command)
         self.assertIn("--disable-builtin-mcps", command)
+        self.assertIn("--available-tools=", command)
+        self.assertNotIn("--allow-all-tools", command)
         self.assertIn("--model", command)
         self.assertEqual(command[command.index("--model") + 1], "test-model")
         self.assertEqual(command[command.index("-p") + 1], "test prompt")
@@ -48,7 +54,11 @@ class ResolverTests(unittest.TestCase):
             captured["environment"] = kwargs["env"]
             return SimpleNamespace(returncode=0, stdout="response", stderr="")
 
-        with mock.patch.object(resolver.shutil, "which", return_value="copilot"), mock.patch.object(
+        with mock.patch.object(
+            resolver,
+            "resolve_copilot_launcher",
+            return_value=["copilot"],
+        ), mock.patch.object(
             resolver.subprocess,
             "run",
             side_effect=fake_run,
@@ -62,6 +72,12 @@ class ResolverTests(unittest.TestCase):
         self.assertTrue(resolver.is_retryable_failure("Copilot CLI timed out"))
         self.assertTrue(resolver.is_retryable_failure("service unavailable"))
         self.assertFalse(resolver.is_retryable_failure("unknown model"))
+
+    def test_rejects_startup_text_as_worker_output(self):
+        with self.assertRaisesRegex(RuntimeError, "startup text"):
+            resolver.validate_worker_output(
+                "Ready — environment summary\nProvide the operation to perform."
+            )
 
     def test_rejects_oversized_prompt_before_subprocess(self):
         with self.assertRaisesRegex(RuntimeError, "exceeding"):

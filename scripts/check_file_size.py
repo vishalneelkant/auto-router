@@ -18,10 +18,17 @@ from __future__ import annotations
 import json
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
-MAX_LINES = 350
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PLUGIN_ROOT))
+
+from router.context import ContextCollector
+from router.contracts import Operation, Risk, RouteRequest
+from router.policy import DeterministicPolicyRouter
+from router.registry import CapabilityRegistry
 
 
 def emit(decision: str, reason: str | None = None) -> None:
@@ -101,6 +108,8 @@ def is_targeted_read(tool_args: dict[str, Any]) -> bool:
         ("offset", "limit"),
         ("line_start", "line_end"),
         ("start_line", "end_line"),
+        ("lineStart", "lineEnd"),
+        ("startLine", "endLine"),
         ("start", "end"),
     )
 
@@ -125,40 +134,74 @@ def is_targeted_read(tool_args: dict[str, Any]) -> bool:
                     "end",
                     "start_line",
                     "end_line",
+                    "lineStart",
+                    "lineEnd",
+                    "startLine",
+                    "endLine",
                     "offset",
                     "limit",
                 )
             )
 
+    for key in ("view_range", "viewRange"):
+        view_range = tool_args.get(key)
+        if (
+            isinstance(view_range, list)
+            and len(view_range) == 2
+            and any(boundary is not None for boundary in view_range)
+        ):
+            return True
+        if isinstance(view_range, dict) and any(
+            view_range.get(boundary) is not None
+            for boundary in (
+                "start",
+                "end",
+                "start_line",
+                "end_line",
+                "lineStart",
+                "lineEnd",
+                "startLine",
+                "endLine",
+            )
+        ):
+            return True
+        if isinstance(view_range, str) and view_range.strip():
+            try:
+                parsed_range = json.loads(view_range)
+            except json.JSONDecodeError:
+                parsed_range = None
+            if isinstance(parsed_range, list) and len(parsed_range) == 2:
+                return True
+
+    return _contains_range_control(tool_args)
+
+
+def _contains_range_control(value: Any) -> bool:
+    if isinstance(value, dict):
+        for key, nested_value in value.items():
+            normalized_key = "".join(
+                character for character in str(key).lower() if character.isalnum()
+            )
+            if normalized_key in {
+                "offset",
+                "limit",
+                "start",
+                "end",
+                "linestart",
+                "lineend",
+                "startline",
+                "endline",
+                "range",
+                "linerange",
+                "viewrange",
+            } and nested_value not in (None, "", [], {}):
+                return True
+            if _contains_range_control(nested_value):
+                return True
+        return False
+    if isinstance(value, list):
+        return any(_contains_range_control(item) for item in value)
     return False
-
-
-def count_lines(path: Path) -> int:
-    """
-    Count lines without decoding the entire file.
-
-    A final partial line counts as one line, matching typical line-count
-    semantics for source files.
-    """
-    with path.open("rb") as file:
-        newline_count = 0
-        has_data = False
-        last_byte = b""
-
-        while True:
-            chunk = file.read(1024 * 1024)
-
-            if not chunk:
-                break
-
-            has_data = True
-            newline_count += chunk.count(b"\n")
-            last_byte = chunk[-1:]
-
-    if not has_data:
-        return 0
-
-    return newline_count + (0 if last_byte == b"\n" else 1)
 
 
 def allow() -> int:
@@ -205,19 +248,38 @@ def main() -> int:
             return allow()
 
         try:
-            line_count = count_lines(path)
+            collected = ContextCollector().collect(
+                [path],
+                cwd=Path.cwd(),
+            )
         except (OSError, PermissionError):
             # Do not make the router responsible for normal file-access
             # errors. Let Copilot handle them.
             return allow()
 
-        if line_count <= MAX_LINES:
+        request = RouteRequest(
+            schema_version=1,
+            request_id=uuid.uuid4().hex,
+            operation=Operation.READ,
+            risk=Risk.LOW,
+            context=collected.routing_context,
+            references=(),
+            payload={"paths": [str(path)]},
+            intent="Read and summarize the complete file.",
+            expected_output="summary",
+        )
+        decision = DeterministicPolicyRouter(
+            CapabilityRegistry.from_default()
+        ).route(request)
+
+        if decision.capability.name != "bulk-reader":
             return allow()
 
         return deny(
             f"Full-file read blocked by Copilot Router: "
-            f"'{path_value}' contains approximately {line_count} lines, "
-            f"exceeding the {MAX_LINES}-line limit. "
+            f"'{path_value}' contains approximately "
+            f"{collected.routing_context.line_count} lines and "
+            f"{collected.routing_context.token_count} estimated tokens. "
             f"Use the bulk-reader skill for a summary, then perform a "
             f"targeted read for the relevant lines."
         )

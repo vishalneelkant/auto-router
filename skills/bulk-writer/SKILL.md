@@ -23,11 +23,11 @@ On Windows PowerShell, use the native entry point:
 	--paths <reference-file> [<additional-reference-file> ...]
 ```
 
-The reference files must be existing, readable source files that demonstrate the repository's expected style and behavior. Include only the context needed for the requested artifact. The script validates the paths, packages the references, and delegates model selection to `workers/resolver.py`.
+The reference files must be existing, readable source files that demonstrate the repository's expected style and behavior. Include only the context needed for the requested artifact. The script sends a versioned request through the deterministic router, which applies risk and context gates before delegating model selection.
 
 The current resolver enforces a bounded prompt size because Copilot CLI receives the prompt as a command-line argument. Use fewer or smaller reference files when it reports that the prompt is too large.
 
-The worker output is untrusted candidate code. Review it against the specification, reference files, project conventions, and relevant tests before applying it. The current MVP returns generated content; it does not write directly to the target source file. Never allow the worker to overwrite an existing source file automatically.
+The command returns a JSON result envelope. A `worker` result contains schema-validated candidate code; a `fallback` result must be handled by the parent agent. Candidate code remains untrusted and review-only. The router never writes it directly to an existing source file.
 
 After generation:
 

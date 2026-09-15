@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 $scriptDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projectRoot = Split-Path -Parent $scriptDirectory
-$resolver = Join-Path $projectRoot "workers\resolver.py"
+$routerCli = Join-Path $projectRoot "router\cli.py"
 $question = $null
 $paths = [System.Collections.Generic.List[string]]::new()
 
@@ -38,8 +38,8 @@ if ($paths.Count -eq 0) {
     throw "--paths is required"
 }
 
-if (-not (Test-Path -LiteralPath $resolver -PathType Leaf)) {
-    throw "Resolver not found: $resolver"
+if (-not (Test-Path -LiteralPath $routerCli -PathType Leaf)) {
+    throw "Router CLI not found: $routerCli"
 }
 
 $resolvedPaths = foreach ($path in $paths) {
@@ -50,22 +50,17 @@ $resolvedPaths = foreach ($path in $paths) {
     $resolvedPath.Path
 }
 
-$tempFile = [System.IO.Path]::GetTempFileName()
-try {
-    $content = foreach ($sourceFilePath in $resolvedPaths) {
-        Write-Output "<file>"
-        Get-Content -LiteralPath $sourceFilePath -Raw
-        "</file>"
-        ""
-    }
-    $content += "Question: $question"
-    [System.IO.File]::WriteAllText($tempFile, ($content -join [Environment]::NewLine), [System.Text.UTF8Encoding]::new($false))
+$routerArguments = @(
+    $routerCli,
+    "execute",
+    "--operation", "generate",
+    "--risk", "low",
+    "--expected-output", "candidate_code",
+    "--question", $question,
+    "--paths"
+) + @($resolvedPaths) + @("--references") + @($resolvedPaths)
 
-    & python $resolver --profile "bulk-writer" --input-file $tempFile
-    if ($LASTEXITCODE -ne 0) {
-        exit $LASTEXITCODE
-    }
-}
-finally {
-    Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
+& python @routerArguments
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
 }

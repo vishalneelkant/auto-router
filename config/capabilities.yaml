@@ -1,0 +1,96 @@
+schema_version: 1
+capabilities:
+  bulk-reader:
+    policy:
+      description: Read and summarize large source files.
+      operations:
+        - read
+        - search
+        - review
+      execution_kind: worker
+      risk_ceiling: low
+      reference_requirement: optional
+      line_threshold: 350
+      file_threshold: 3
+      token_threshold: 7000
+      timeout_seconds: 120
+      output_schema: summary
+    worker_profile: bulk-reader
+
+  bulk-writer:
+    policy:
+      description: Generate predictable repetitive code.
+      operations:
+        - generate
+        - edit
+        - test
+      execution_kind: worker
+      risk_ceiling: medium
+      reference_requirement: required
+      line_threshold: 200
+      file_threshold: 3
+      token_threshold: 4000
+      timeout_seconds: 120
+      output_schema: candidate_code
+    worker_profile: bulk-writer
+
+  knowledge-graph:
+    policy:
+      description: Inspect code relationships and architecture from the local graph.
+      operations:
+        - search
+        - architecture
+        - review
+        - analysis
+      execution_kind: host_action
+      risk_ceiling: medium
+      reference_requirement: optional
+      line_threshold: 1000
+      file_threshold: 25
+      token_threshold: 12000
+      timeout_seconds: 60
+      output_schema: graph_summary
+
+  parallel-agents:
+    policy:
+      description: Coordinate several agents in parallel for broad investigation.
+      operations:
+        - read
+        - search
+        - generate
+        - edit
+        - review
+        - test
+        - architecture
+        - analysis
+      execution_kind: host_action
+      risk_ceiling: high
+      reference_requirement: optional
+      line_threshold: 2000
+      file_threshold: 50
+      token_threshold: 20000
+      timeout_seconds: 90
+      output_schema: coordination_summary
+      min_independent_tasks: 2
+
+  primary-model-fallback:
+    policy:
+      description: Fall back to the primary Copilot model when specialized routing is not suitable.
+      operations:
+        - read
+        - search
+        - generate
+        - edit
+        - debug
+        - review
+        - test
+        - architecture
+        - analysis
+      execution_kind: fallback
+      risk_ceiling: high
+      reference_requirement: none
+      line_threshold: 999999
+      file_threshold: 999999
+      token_threshold: 999999
+      timeout_seconds: 30
+      output_schema: primary_response
