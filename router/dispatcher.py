@@ -678,6 +678,76 @@ class RouterDispatcher:
             embedded_fallback_capability=embedded_fallback_capability,
             embedded_fallback_trigger=embedded_fallback_trigger,
         )
+        if (
+            result_kind == "worker"
+            and success
+            and estimated_source_tokens is not None
+            and worker_input_tokens is not None
+            and worker_output_tokens is not None
+        ):
+            self._record_worker_metrics(
+                request=request,
+                decision=decision,
+                model=model,
+                cache_hit=cache_hit,
+                estimated_source_tokens=estimated_source_tokens,
+                worker_input_tokens=worker_input_tokens,
+                worker_output_tokens=worker_output_tokens,
+                returned_summary_tokens=returned_summary_tokens,
+            )
+
+    def _record_worker_metrics(
+        self,
+        *,
+        request: RouteRequest,
+        decision: RouteDecision,
+        model: str | None,
+        cache_hit: bool | None,
+        estimated_source_tokens: int,
+        worker_input_tokens: int,
+        worker_output_tokens: int,
+        returned_summary_tokens: int | None,
+    ) -> None:
+        """Append a metrics.jsonl event so router_gain.py reflects worker routes.
+
+        This mirrors the event schema workers/resolver.py writes when invoked
+        directly, so both entry points (the dispatcher's in-process worker
+        execution and a standalone resolver.py call) feed the same report.
+        """
+        summary_tokens = (
+            returned_summary_tokens
+            if returned_summary_tokens is not None
+            else worker_output_tokens
+        )
+        primary_saved = max(estimated_source_tokens - summary_tokens, 0)
+        end_to_end_tokens = worker_input_tokens + worker_output_tokens + summary_tokens
+        net_tokens_saved = estimated_source_tokens - end_to_end_tokens
+        record_metrics = getattr(self._resolver, "record_metrics", None)
+        if record_metrics is None:
+            return
+        try:
+            record_metrics({
+                "timestamp": _utc_now().isoformat(),
+                "operation": request.operation.value,
+                "profile": decision.capability.worker_profile or decision.capability.name,
+                "model": model,
+                "cache_hit": bool(cache_hit),
+                "estimated_source_tokens": estimated_source_tokens,
+                "worker_input_tokens": worker_input_tokens,
+                "worker_output_tokens": worker_output_tokens,
+                "returned_summary_tokens": summary_tokens,
+                "estimated_primary_tokens_saved": primary_saved,
+                "estimated_primary_savings_percent": (
+                    round(primary_saved / estimated_source_tokens * 100, 2)
+                    if estimated_source_tokens
+                    else 0
+                ),
+                "estimated_end_to_end_tokens": end_to_end_tokens,
+                "estimated_net_tokens_saved": net_tokens_saved,
+                "estimated_total_token_change": -net_tokens_saved,
+            })
+        except Exception as exc:  # pragma: no cover - metrics must never break routing
+            print(f"[copilot-router: metrics unavailable: {exc}]", file=sys.stderr)
 
     def _execute_host_action(
         self,
