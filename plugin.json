@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "copilot-router",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Context-aware routing for Copilot CLI workers and host actions"
 }
