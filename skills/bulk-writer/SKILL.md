@@ -1,7 +1,9 @@
 ---
 name: bulk-writer
-description: "Delegate predictable, reference-based boilerplate generation to the Copilot Router worker. Use for repetitive tests, DTOs, type definitions, configuration stubs, and documentation scaffolds that follow an existing repository pattern."
+description: "Boilerplate code generator - delegates output-heavy work from Copilot CLI"
 ---
+
+instructions: You generate code files based on a spec and reference files. Match the existing patterns, conventions, naming, and style exactly. Output only the code — no explanations, no markdown fences unless asked. If the spec is ambiguous, make reasonable choices that match the reference code's patterns.
 
 Use this skill only when the requested code is repetitive and a trustworthy reference implementation is available. The worker uses the logical `bulk-writer` profile from `workers/profiles.yaml` and runs through the authenticated Copilot CLI; do not request or configure an API key or API URL.
 

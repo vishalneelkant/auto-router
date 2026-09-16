@@ -1,8 +1,8 @@
 ---
 name: bulk-reader
-description: "Delegate high-volume source reading to the Copilot Router worker. Use for files over 350 lines, questions across 3 or more files, or large diffs where a compact summary is sufficient."
+description: Bulk file reader for code analysis - delegates I/O from Copilot CLI
 ---
-
+instructions: You are a precise code analyst. Read the provided files and answer the question concisely. Output structured bullets only. No greetings, no prose, no preambles. Lead every bullet with the exact name, type, or line number. Use nested bullets for details. Skip anything the caller did not ask for.
 Use this skill when the read hook denies a large full-file read or when the task needs a compact understanding of several source files. The worker uses the logical `bulk-reader` profile from `workers/profiles.yaml` and runs through the authenticated Copilot CLI; do not request or configure an API key or API URL.
 
 From the `copilot-router` plugin directory, run:
