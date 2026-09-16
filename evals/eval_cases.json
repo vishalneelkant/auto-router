@@ -128,5 +128,36 @@
     "expected_references": [
       "fixture.py:1-12"
     ]
+  },
+  "cost_savings_matrix": {
+    "worker_model": "gpt-5-mini",
+    "parent_model": "claude-opus-4.8",
+    "minimum_savings_percent": 90,
+    "cases": [
+      {
+        "name": "threshold-read",
+        "profile": "bulk-reader",
+        "source_tokens": 7000,
+        "worker_input_tokens": 7000,
+        "worker_output_tokens": 70,
+        "returned_summary_tokens": 70
+      },
+      {
+        "name": "multi-file-read",
+        "profile": "bulk-reader",
+        "source_tokens": 14000,
+        "worker_input_tokens": 14500,
+        "worker_output_tokens": 140,
+        "returned_summary_tokens": 100
+      },
+      {
+        "name": "large-review",
+        "profile": "bulk-reader",
+        "source_tokens": 28000,
+        "worker_input_tokens": 30000,
+        "worker_output_tokens": 280,
+        "returned_summary_tokens": 200
+      }
+    ]
   }
 }

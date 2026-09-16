@@ -22,6 +22,7 @@ class RouterGainTests(unittest.TestCase):
                 """
 version: 1
 unit: credits_per_million_tokens
+baseline_model: claude-opus-4.8
 models:
   gpt-5-mini:
     input: 25
@@ -58,6 +59,123 @@ models:
         self.assertAlmostEqual(report["credits"]["direct_credits"], 3.75)
         self.assertAlmostEqual(report["credits"]["routed_credits"], 1.5075)
         self.assertAlmostEqual(report["credits"]["credits_saved"], 2.2425)
+        self.assertEqual(report["pricing"]["baseline_model"], "claude-opus-4.8")
+
+    def test_configured_baseline_prices_event_without_parent_model(self):
+        pricing = router_gain.PricingCatalog(
+            models={
+                "gpt-5-mini": router_gain.ModelPricing(25, 200, 2.5, 0),
+                "claude-opus-4.8": router_gain.ModelPricing(500, 2500, 50, 625),
+            },
+            source_file=Path("pricing.yaml"),
+            unit="credits_per_million_tokens",
+            baseline_model="claude-opus-4.8",
+        )
+        event = {
+            "model": "gpt-5-mini",
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 1000,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 100,
+        }
+
+        report = router_gain.build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=router_gain.ReadResult([event], 1, 0),
+            pricing=pricing,
+        )
+
+        self.assertEqual(report["credits"]["records"], 1)
+        self.assertEqual(
+            report["pricing"]["baseline_source"],
+            "pricing_configuration",
+        )
+
+    def test_event_parent_model_precedes_configured_baseline(self):
+        pricing = router_gain.PricingCatalog(
+            models={
+                "gpt-5-mini": router_gain.ModelPricing(25, 200, 2.5, 0),
+                "event-parent": router_gain.ModelPricing(100, 200, 10, 20),
+                "configured-parent": router_gain.ModelPricing(500, 2500, 50, 625),
+            },
+            source_file=Path("pricing.yaml"),
+            unit="credits_per_million_tokens",
+            baseline_model="configured-parent",
+        )
+        event = {
+            "model": "gpt-5-mini",
+            "parent_model": "event-parent",
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 1000,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 100,
+        }
+
+        report = router_gain.build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=router_gain.ReadResult([event], 1, 0),
+            pricing=pricing,
+        )
+
+        self.assertAlmostEqual(report["credits"]["direct_credits"], 0.12)
+
+    def test_parent_override_precedes_event_and_configured_baseline(self):
+        pricing = router_gain.PricingCatalog(
+            models={
+                "gpt-5-mini": router_gain.ModelPricing(25, 200, 2.5, 0),
+                "event-parent": router_gain.ModelPricing(100, 200, 10, 20),
+                "override-parent": router_gain.ModelPricing(300, 400, 30, 40),
+                "configured-parent": router_gain.ModelPricing(500, 2500, 50, 625),
+            },
+            source_file=Path("pricing.yaml"),
+            unit="credits_per_million_tokens",
+            baseline_model="configured-parent",
+        )
+        event = {
+            "model": "gpt-5-mini",
+            "parent_model": "event-parent",
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 1000,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 100,
+        }
+
+        report = router_gain.build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=router_gain.ReadResult([event], 1, 0),
+            pricing=pricing,
+            parent_model="override-parent",
+        )
+
+        self.assertAlmostEqual(report["credits"]["direct_credits"], 0.34)
+        self.assertEqual(report["pricing"]["baseline_source"], "command_line")
+
+    def test_rejects_unpriced_configured_baseline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pricing_file = Path(directory) / "pricing.yaml"
+            pricing_file.write_text(
+                """
+version: 1
+unit: credits_per_million_tokens
+baseline_model: missing-model
+models:
+  gpt-5-mini:
+    input: 25
+    output: 200
+    cache_read: 2.5
+    cache_write: 0
+""",
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(
+                ValueError,
+                "Pricing baseline model is not configured",
+            ):
+                router_gain.load_pricing(pricing_file)
 
     def test_credit_report_requires_parent_model_pricing(self):
         pricing = router_gain.PricingCatalog(

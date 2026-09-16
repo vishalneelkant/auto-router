@@ -78,6 +78,7 @@ class PricingCatalog:
     models: dict[str, ModelPricing]
     source_file: Path
     unit: str
+    baseline_model: str | None = None
 
     def get(self, model: str | None) -> ModelPricing | None:
         return self.models.get(model or "")
@@ -100,6 +101,10 @@ def load_pricing(path: Path) -> PricingCatalog:
 
     if not isinstance(raw, dict) or not isinstance(raw.get("models"), dict):
         raise ValueError("Pricing file must contain a 'models' mapping.")
+    baseline_model = raw.get("baseline_model")
+    if not isinstance(baseline_model, str) or not baseline_model.strip():
+        raise ValueError("Pricing file must contain a non-empty 'baseline_model'.")
+    baseline_model = baseline_model.strip()
     models: dict[str, ModelPricing] = {}
     for name, values in raw["models"].items():
         if not isinstance(name, str) or not isinstance(values, dict):
@@ -111,10 +116,15 @@ def load_pricing(path: Path) -> PricingCatalog:
                 raise ValueError(f"Invalid {field} rate for model {name}.")
             rates[field] = value
         models[name] = ModelPricing(**rates)
+    if baseline_model not in models:
+        raise ValueError(
+            f"Pricing baseline model is not configured: {baseline_model}."
+        )
     return PricingCatalog(
         models=models,
         source_file=path,
         unit=str(raw.get("unit") or "credits_per_million_tokens"),
+        baseline_model=baseline_model,
     )
 
 
@@ -322,6 +332,7 @@ def normalize_token_record(
     event: dict[str, Any],
     *,
     parent_model_override: str | None = None,
+    parent_model_default: str | None = None,
 ) -> TokenRecord | None:
     source = _first_number(event, "estimated_source_tokens", "source_tokens")
     if source is None:
@@ -370,6 +381,8 @@ def normalize_token_record(
     )
     if parent_model_override:
         parent_model = parent_model_override
+    elif parent_model is None:
+        parent_model = parent_model_default
 
     return TokenRecord(
         profile=str(_first_present(event, "profile", "operation", "route") or "unknown"),
@@ -508,7 +521,9 @@ def build_report(
         record
         for event in events
         if (record := normalize_token_record(
-            event, parent_model_override=parent_model
+            event,
+            parent_model_override=parent_model,
+            parent_model_default=pricing.baseline_model if pricing else None,
         )) is not None
     ]
     success_count, success_samples = _count_boolean(
@@ -636,6 +651,14 @@ def build_report(
             "source_file": str(pricing.source_file) if pricing else None,
             "unit": pricing.unit if pricing else None,
             "models": sorted(pricing.models) if pricing else [],
+            "baseline_model": pricing.baseline_model if pricing else None,
+            "baseline_source": (
+                "command_line"
+                if parent_model
+                else "pricing_configuration"
+                if pricing and pricing.baseline_model
+                else None
+            ),
         },
         "cache": {
             "token_records": len(cached_records),
@@ -688,6 +711,10 @@ def print_human_report(report: dict[str, Any]) -> None:
     print("Copilot Router Credit Savings")
     print("=============================")
     print(f"Metrics: {report['source_file']}")
+    baseline_model = report["pricing"].get("baseline_model")
+    baseline_source = report["pricing"].get("baseline_source")
+    if baseline_model:
+        print(f"Direct baseline: {baseline_model} ({baseline_source})")
     print()
     print("Profile        Records   Tokens processed   Direct credits   Routed credits   Saved credits   Saved %")
     print("------------------------------------------------------------------------------------------------------")

@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROUTER_ROOT))
 sys.path.insert(0, str(ROUTER_ROOT / "scripts"))
 
 import check_file_size
+import router_gain
 from router.contracts import (
     ExecutionKind,
     Operation,
@@ -178,12 +179,21 @@ def run_worker_benchmark(case: dict[str, Any], root: Path) -> list[dict[str, Any
             worker_executor=fake_worker_executor,
             telemetry_destination=Path(cache_directory) / "telemetry.jsonl",
         )
-        started = time.perf_counter()
-        first = dispatcher.execute(request)
-        first_latency_ms = (time.perf_counter() - started) * 1000
-        started = time.perf_counter()
-        second = dispatcher.execute(request)
-        second_latency_ms = (time.perf_counter() - started) * 1000
+        with mock.patch.dict(
+            os.environ,
+            {
+                "COPILOT_ROUTER_METRICS_FILE": str(
+                    Path(cache_directory) / "metrics.jsonl"
+                )
+            },
+            clear=False,
+        ):
+            started = time.perf_counter()
+            first = dispatcher.execute(request)
+            first_latency_ms = (time.perf_counter() - started) * 1000
+            started = time.perf_counter()
+            second = dispatcher.execute(request)
+            second_latency_ms = (time.perf_counter() - started) * 1000
 
     worker_output = first.payload["worker_output"]
     source_tokens = max(1, len(fixture.read_text(encoding="utf-8")) // 4)
@@ -213,9 +223,9 @@ def run_worker_benchmark(case: dict[str, Any], root: Path) -> list[dict[str, Any
             "details": f"execution_kind={first.execution_kind.value}",
         },
         {
-            "name": "token-savings-estimate",
+            "name": "primary-context-reduction",
             "passed": summary_tokens < source_tokens,
-            "details": f"source_tokens={source_tokens}, summary_tokens={summary_tokens}, estimated_saved={source_tokens - summary_tokens}",
+            "details": f"source_tokens={source_tokens}, summary_tokens={summary_tokens}, context_avoided={source_tokens - summary_tokens}",
         },
         {
             "name": "worker-latency-measured",
@@ -223,6 +233,88 @@ def run_worker_benchmark(case: dict[str, Any], root: Path) -> list[dict[str, Any
             "details": f"first_ms={first_latency_ms:.2f}, second_ms={second_latency_ms:.2f}",
         },
     ]
+
+
+def run_cost_savings_matrix(matrix: dict[str, Any]) -> list[dict[str, Any]]:
+    pricing = router_gain.load_pricing(ROUTER_ROOT / "config" / "model_pricing.yaml")
+    worker_model = matrix["worker_model"]
+    parent_model = matrix["parent_model"]
+    minimum_savings_percent = float(matrix["minimum_savings_percent"])
+    events = []
+    results = []
+
+    for case in matrix["cases"]:
+        event = {
+            "profile": case["profile"],
+            "model": worker_model,
+            "parent_model": parent_model,
+            "estimated_source_tokens": case["source_tokens"],
+            "worker_input_tokens": case["worker_input_tokens"],
+            "worker_output_tokens": case["worker_output_tokens"],
+            "returned_summary_tokens": case["returned_summary_tokens"],
+        }
+        events.append(event)
+        report = router_gain.build_report(
+            [event],
+            source_file=EVALS_DIR / "eval_cases.json",
+            read_result=router_gain.ReadResult([event], 1, 0),
+            pricing=pricing,
+        )
+        credits = report["credits"]
+        tokens = report["tokens"]
+        savings_percent = credits["savings_percent"]
+        passed = (
+            credits["records"] == 1
+            and savings_percent is not None
+            and savings_percent >= minimum_savings_percent
+            and tokens["net_tokens_saved"] is not None
+            and tokens["net_tokens_saved"] < 0
+        )
+        results.append(
+            {
+                "name": f"credit-savings/{case['name']}",
+                "passed": passed,
+                "details": (
+                    f"direct={credits['direct_credits']:.4f}, "
+                    f"routed={credits['routed_credits']:.4f}, "
+                    f"saved={credits['credits_saved']:.4f}, "
+                    f"saved_percent={savings_percent:.2f}%, "
+                    f"net_token_change={-tokens['net_tokens_saved']:+.0f}"
+                ),
+            }
+        )
+
+    aggregate = router_gain.build_report(
+        events,
+        source_file=EVALS_DIR / "eval_cases.json",
+        read_result=router_gain.ReadResult(events, len(events), 0),
+        pricing=pricing,
+    )
+    aggregate_credits = aggregate["credits"]
+    aggregate_tokens = aggregate["tokens"]
+    aggregate_savings_percent = aggregate_credits["savings_percent"]
+    aggregate_passed = (
+        aggregate_credits["records"] == len(events)
+        and aggregate_savings_percent is not None
+        and aggregate_savings_percent >= minimum_savings_percent
+        and aggregate_tokens["net_tokens_saved"] is not None
+        and aggregate_tokens["net_tokens_saved"] < 0
+    )
+    results.append(
+        {
+            "name": "credit-savings/aggregate",
+            "passed": aggregate_passed,
+            "details": (
+                f"worker={worker_model}, parent={parent_model}, "
+                f"direct={aggregate_credits['direct_credits']:.4f}, "
+                f"routed={aggregate_credits['routed_credits']:.4f}, "
+                f"saved={aggregate_credits['credits_saved']:.4f}, "
+                f"saved_percent={aggregate_savings_percent:.2f}%, "
+                f"net_token_change={-aggregate_tokens['net_tokens_saved']:+.0f}"
+            ),
+        }
+    )
+    return results
 
 
 def run(verbosity: int) -> int:
@@ -257,6 +349,9 @@ def run(verbosity: int) -> int:
 
         for result in run_worker_benchmark(cases["worker_case"], root):
             report(f"benchmark/{result['name']}", result["passed"], result["details"])
+
+        for result in run_cost_savings_matrix(cases["cost_savings_matrix"]):
+            report(f"matrix/{result['name']}", result["passed"], result["details"])
 
     print(f"Evaluation summary: {passed} passed, {failed} failed, {passed + failed} total")
     return 1 if failed else 0
