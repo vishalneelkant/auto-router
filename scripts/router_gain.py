@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+import yaml
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROUTER_DIR = SCRIPT_DIR.parent
@@ -19,6 +21,9 @@ if str(ROUTER_DIR) not in sys.path:
     sys.path.insert(0, str(ROUTER_DIR))
 
 from router.telemetry import telemetry_path as default_telemetry_path
+
+
+DEFAULT_PRICING_FILE = ROUTER_DIR / "config" / "model_pricing.yaml"
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,11 @@ class TokenRecord:
     worker_input_tokens: float
     worker_output_tokens: float
     returned_summary_tokens: float
+    parent_model: str | None = None
+    worker_cache_read_tokens: float = 0
+    worker_cache_write_tokens: float = 0
+    parent_cache_read_tokens: float = 0
+    parent_cache_write_tokens: float = 0
 
     @property
     def primary_context_avoided(self) -> float:
@@ -55,11 +65,57 @@ class TokenRecord:
         return self.source_tokens - self.end_to_end_routed_tokens
 
 
+@dataclass(frozen=True)
+class ModelPricing:
+    input: float
+    output: float
+    cache_read: float
+    cache_write: float
+
+
+@dataclass(frozen=True)
+class PricingCatalog:
+    models: dict[str, ModelPricing]
+    source_file: Path
+    unit: str
+
+    def get(self, model: str | None) -> ModelPricing | None:
+        return self.models.get(model or "")
+
+
 def metrics_path() -> Path:
     configured = os.getenv("COPILOT_ROUTER_METRICS_FILE")
     if configured:
         return Path(configured).expanduser()
     return Path.home() / ".copilot-router" / "metrics.jsonl"
+
+
+def load_pricing(path: Path) -> PricingCatalog:
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise ValueError(f"Pricing file not found: {path}") from exc
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid pricing YAML: {path}: {exc}") from exc
+
+    if not isinstance(raw, dict) or not isinstance(raw.get("models"), dict):
+        raise ValueError("Pricing file must contain a 'models' mapping.")
+    models: dict[str, ModelPricing] = {}
+    for name, values in raw["models"].items():
+        if not isinstance(name, str) or not isinstance(values, dict):
+            raise ValueError("Each pricing model must contain a mapping.")
+        rates: dict[str, float] = {}
+        for field in ("input", "output", "cache_read", "cache_write"):
+            value = _number_value(values.get(field))
+            if value is None or value < 0:
+                raise ValueError(f"Invalid {field} rate for model {name}.")
+            rates[field] = value
+        models[name] = ModelPricing(**rates)
+    return PricingCatalog(
+        models=models,
+        source_file=path,
+        unit=str(raw.get("unit") or "credits_per_million_tokens"),
+    )
 
 
 def read_events_with_stats(path: Path) -> ReadResult:
@@ -262,7 +318,11 @@ def filter_events(
     return filtered
 
 
-def normalize_token_record(event: dict[str, Any]) -> TokenRecord | None:
+def normalize_token_record(
+    event: dict[str, Any],
+    *,
+    parent_model_override: str | None = None,
+) -> TokenRecord | None:
     source = _first_number(event, "estimated_source_tokens", "source_tokens")
     if source is None:
         return None
@@ -296,6 +356,21 @@ def normalize_token_record(event: dict[str, Any]) -> TokenRecord | None:
     if returned is None:
         return None
 
+    parent_model_value = _first_present(
+        event, "parent_model", "primary_model", "primary_model_name"
+    )
+
+    def token_field(*keys: str) -> float:
+        return _first_number(event, *keys) or 0
+
+    parent_model = (
+        str(parent_model_value).strip()
+        if parent_model_value is not None and str(parent_model_value).strip()
+        else None
+    )
+    if parent_model_override:
+        parent_model = parent_model_override
+
     return TokenRecord(
         profile=str(_first_present(event, "profile", "operation", "route") or "unknown"),
         model=str(event.get("model") or "unknown"),
@@ -304,7 +379,70 @@ def normalize_token_record(event: dict[str, Any]) -> TokenRecord | None:
         worker_input_tokens=worker_input,
         worker_output_tokens=worker_output,
         returned_summary_tokens=returned,
+        parent_model=parent_model,
+        worker_cache_read_tokens=token_field(
+            "worker_cache_read_tokens", "cache_read_tokens"
+        ),
+        worker_cache_write_tokens=token_field(
+            "worker_cache_write_tokens", "cache_write_tokens"
+        ),
+        parent_cache_read_tokens=token_field("parent_cache_read_tokens"),
+        parent_cache_write_tokens=token_field("parent_cache_write_tokens"),
     )
+
+
+def _priced_input_tokens(
+    tokens: float,
+    cache_read_tokens: float,
+    cache_write_tokens: float,
+    pricing: ModelPricing,
+) -> float:
+    cache_read = min(max(cache_read_tokens, 0), tokens)
+    cache_write = min(max(cache_write_tokens, 0), tokens - cache_read)
+    regular = tokens - cache_read - cache_write
+    return (
+        regular * pricing.input
+        + cache_read * pricing.cache_read
+        + cache_write * pricing.cache_write
+    ) / 1_000_000
+
+
+def _credit_record(
+    record: TokenRecord,
+    pricing: PricingCatalog,
+) -> dict[str, float | str | None] | None:
+    worker_rates = pricing.get(record.model)
+    parent_rates = pricing.get(record.parent_model)
+    if worker_rates is None or parent_rates is None:
+        return None
+
+    direct = (
+        _priced_input_tokens(
+            record.source_tokens,
+            record.parent_cache_read_tokens,
+            record.parent_cache_write_tokens,
+            parent_rates,
+        )
+        + record.returned_summary_tokens * parent_rates.output / 1_000_000
+    )
+    routed = (
+        _priced_input_tokens(
+            record.worker_input_tokens,
+            record.worker_cache_read_tokens,
+            record.worker_cache_write_tokens,
+            worker_rates,
+        )
+        + record.worker_output_tokens * worker_rates.output / 1_000_000
+        + record.returned_summary_tokens * parent_rates.output / 1_000_000
+    )
+    return {
+        "worker_model": record.model,
+        "parent_model": record.parent_model,
+        "direct_credits": direct,
+        "routed_credits": routed,
+        "credits_saved": direct - routed,
+        "savings_percent": (direct - routed) / direct * 100 if direct else None,
+    }
 
 
 def _token_totals(records: list[TokenRecord]) -> dict[str, float | int | None]:
@@ -363,11 +501,15 @@ def build_report(
     *,
     source_file: Path,
     read_result: ReadResult,
+    pricing: PricingCatalog | None = None,
+    parent_model: str | None = None,
 ) -> dict[str, Any]:
     records = [
         record
         for event in events
-        if (record := normalize_token_record(event)) is not None
+        if (record := normalize_token_record(
+            event, parent_model_override=parent_model
+        )) is not None
     ]
     success_count, success_samples = _count_boolean(
         events,
@@ -419,6 +561,55 @@ def build_report(
     cache_worker_tokens_avoided = (
         sum(cache_estimates) if cache_estimates else None
     )
+    credit_records = [
+        (record, _credit_record(record, pricing))
+        for record in records
+    ] if pricing is not None else []
+    priced_records = [item for _, item in credit_records if item is not None]
+    direct_credits = sum(float(item["direct_credits"]) for item in priced_records)
+    routed_credits = sum(float(item["routed_credits"]) for item in priced_records)
+    credits_saved = direct_credits - routed_credits
+    credits_report = {
+        "records": len(priced_records),
+        "direct_credits": direct_credits if priced_records else None,
+        "routed_credits": routed_credits if priced_records else None,
+        "credits_saved": credits_saved if priced_records else None,
+        "savings_percent": (
+            credits_saved / direct_credits * 100
+            if priced_records and direct_credits
+            else None
+        ),
+        "records_missing_model_pricing": len(records) - len(priced_records),
+        "unit": pricing.unit if pricing is not None else None,
+    }
+    by_profile_credits: dict[str, dict[str, float | int | None]] = {}
+    for profile in sorted({record.profile for record in records}):
+        profile_records = [
+            (record, priced)
+            for record, priced in credit_records
+            if record.profile == profile
+        ]
+        profile_priced = [priced for _, priced in profile_records if priced is not None]
+        profile_direct = sum(float(item["direct_credits"]) for item in profile_priced)
+        profile_routed = sum(float(item["routed_credits"]) for item in profile_priced)
+        profile_saved = profile_direct - profile_routed
+        profile_tokens = sum(
+            record.worker_processing_tokens
+            for record, _ in profile_records
+        )
+        by_profile_credits[profile] = {
+            "records": len(profile_records),
+            "source_tokens": sum(record.source_tokens for record, _ in profile_records),
+            "worker_processing_tokens": profile_tokens,
+            "direct_credits": profile_direct if profile_priced else None,
+            "routed_credits": profile_routed if profile_priced else None,
+            "credits_saved": profile_saved if profile_priced else None,
+            "savings_percent": (
+                profile_saved / profile_direct * 100
+                if profile_priced and profile_direct
+                else None
+            ),
+        }
 
     return {
         "source_file": str(source_file),
@@ -439,6 +630,13 @@ def build_report(
             "duration_samples": duration_samples,
         },
         "tokens": _token_totals(records),
+        "credits": credits_report,
+        "credits_by_profile": by_profile_credits,
+        "pricing": {
+            "source_file": str(pricing.source_file) if pricing else None,
+            "unit": pricing.unit if pricing else None,
+            "models": sorted(pricing.models) if pricing else [],
+        },
         "cache": {
             "token_records": len(cached_records),
             "estimated_records": len(cache_estimates),
@@ -479,133 +677,60 @@ def _format_percent(value: object) -> str:
     return "N/A" if number is None else f"{number:.2f}%"
 
 
-def _print_group(title: str, groups: dict[str, dict[str, Any]]) -> None:
-    if not groups:
-        return
-    print()
-    print(title)
-    print("-" * len(title))
-    for name, totals in groups.items():
-        print(
-            f"{name}: records={totals['records']}, "
-            f"source={_format_tokens(totals['source_tokens'])}, "
-            f"primary avoided={_format_tokens(totals['primary_context_avoided'])}, "
-            f"net saved={_format_tokens(totals['net_tokens_saved'], signed=True)}"
-        )
+def _format_credits(value: object, *, signed: bool = False) -> str:
+    number = _number_value(value)
+    if number is None:
+        return "N/A"
+    return f"{number:+,.4f}" if signed else f"{number:,.4f}"
 
 
 def print_human_report(report: dict[str, Any]) -> None:
-    operations = report["operations"]
-    tokens = report["tokens"]
-    cache = report["cache"]
-    quality = report["data_quality"]
-
-    print("Copilot Router Gain")
-    print("-------------------")
-    print(f"Metrics source:                {report['source_file']}")
-    print(f"Events considered:             {report['event_count']}")
-    if operations["success_samples"]:
+    print("Copilot Router Credit Savings")
+    print("=============================")
+    print(f"Metrics: {report['source_file']}")
+    print()
+    print("Profile        Records   Tokens processed   Direct credits   Routed credits   Saved credits   Saved %")
+    print("------------------------------------------------------------------------------------------------------")
+    for profile in ("bulk-reader", "bulk-writer"):
+        totals = report["credits_by_profile"].get(profile)
+        if totals is None:
+            continue
         print(
-            "Success rate:                 "
-            f"{operations['success_count'] / operations['success_samples'] * 100:.2f}% "
-            f"({operations['success_count']}/{operations['success_samples']})"
+            f"{profile:<14}"
+            f"{totals['records']:>7}   "
+            f"{_format_tokens(totals['worker_processing_tokens']):>16}   "
+            f"{_format_credits(totals['direct_credits']):>15}   "
+            f"{_format_credits(totals['routed_credits']):>14}   "
+            f"{_format_credits(totals['credits_saved'], signed=True):>13}   "
+            f"{_format_percent(totals['savings_percent']):>7}"
         )
-    if operations["fallback_samples"]:
-        print(
-            "Fallback rate:                "
-            f"{operations['fallback_count'] / operations['fallback_samples'] * 100:.2f}% "
-            f"({operations['fallback_count']}/{operations['fallback_samples']})"
-        )
-    if operations["cache_samples"]:
-        print(
-            "Cache hit rate:               "
-            f"{operations['cache_hit_count'] / operations['cache_samples'] * 100:.2f}% "
-            f"({operations['cache_hit_count']}/{operations['cache_samples']})"
-        )
-    if operations["validation_samples"]:
-        print(f"Validation failures:          {operations['validation_failure_count']}")
-    if operations["retry_total"]:
-        print(f"Retries:                      {operations['retry_total']}")
-    if operations["average_duration_ms"] is not None:
-        print(f"Average duration:             {operations['average_duration_ms']:.1f} ms")
-
     print()
-    print("What You Actually Saved (Primary/Parent Session)")
-    print("-------------------------------------------------")
-    print(f"Source tokens (would have loaded): {_format_tokens(tokens['source_tokens'])}")
-    print(f"Returned summary tokens (actually loaded): {_format_tokens(tokens['returned_summary_tokens'])}")
-    print(f"Primary context tokens saved:  {_format_tokens(tokens['primary_context_avoided'])}")
-    print(f"Primary context reduction:     {_format_percent(tokens['primary_reduction_percent'])}")
     print(
-        "This is the real, direct benefit: fewer tokens occupy your primary "
-        "session's context window, leaving more room for reasoning."
-    )
-
-    print()
-    print("Worker Session Cost (separate model session, not your context window)")
-    print("-----------------------------------------------------------------------")
-    print(f"Worker input tokens:           {_format_tokens(tokens['worker_input_tokens'])}")
-    print(f"Worker output tokens:          {_format_tokens(tokens['worker_output_tokens'])}")
-    print(f"Worker processing tokens:      {_format_tokens(tokens['worker_processing_tokens'])}")
-    print(
-        "These tokens are spent in a separate, typically cheaper worker model "
-        "session. They are not deducted from your primary session's context "
-        "window, so they should not be netted against primary context tokens "
-        "saved as if they were the same currency."
-    )
-
-    print()
-    print("Combined Token Volume (diagnostic only, not a cost or savings figure)")
-    print("-----------------------------------------------------------------------")
-    print(f"End-to-end routed tokens:      {_format_tokens(tokens['end_to_end_routed_tokens'])}")
-    print(
-        f"Combined volume vs. source:    "
-        f"{_format_tokens(tokens['net_tokens_saved'], signed=True)} "
-        f"({_format_percent(tokens['net_savings_percent'])})"
+        f"Total credits saved: {_format_credits(report['credits']['credits_saved'], signed=True)} "
+        f"({_format_percent(report['credits']['savings_percent'])})"
     )
     print(
-        "This compares total tokens processed across BOTH sessions (worker + "
-        "primary) against the raw source size. Because the worker model is "
-        "usually billed at a much lower rate than the primary model, a negative "
-        "number here does NOT mean you spent more money or lost value -- it "
-        "means more total tokens were processed, mostly by the cheaper worker. "
-        "Use 'Primary context tokens saved' above as the meaningful savings "
-        "number; treat this section as a diagnostic, not a savings claim."
+        "Tokens processed means worker input plus worker output. Direct credits "
+        "estimate the cost if the parent model handled the original input."
     )
-
-    print()
-    print("Cache")
-    print("-----")
-    print(f"Cached token records:          {cache['token_records']}")
-    print(f"Cache records with baseline:   {cache['estimated_records']}")
-    print(
-        "Estimated worker tokens avoided: "
-        f"{_format_tokens(cache['estimated_worker_tokens_avoided'])}"
-    )
-    print(f"Basis: {cache['basis']}")
-
-    _print_group("By Profile", report["by_profile"])
-    _print_group("By Model", report["by_model"])
-
-    print()
-    print("Data Quality")
-    print("------------")
-    print(f"Parsed events:                 {quality['parsed_events']}")
-    print(f"Malformed lines:               {quality['malformed_lines']}")
-    print(f"Complete token records:        {quality['token_records']}")
-    print(
-        "Events without token totals:   "
-        f"{quality['events_missing_complete_token_data']}"
-    )
-    print("Note: token values are estimates at approximately 4 characters per token.")
-    print("They are not exact Copilot billing, quota, or tokenizer measurements.")
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Explain Copilot Router token usage and estimated savings."
+        description="Report Copilot Router credit costs and token diagnostics."
     )
     parser.add_argument("--metrics-file", type=Path, default=metrics_path())
+    parser.add_argument(
+        "--pricing-file",
+        type=Path,
+        default=DEFAULT_PRICING_FILE,
+        help="YAML model pricing file (credits per million tokens).",
+    )
+    parser.add_argument(
+        "--parent-model",
+        default=os.getenv("COPILOT_ROUTER_PARENT_MODEL"),
+        help="Model the user would have used directly, for example claude-opus-4.8.",
+    )
     parser.add_argument("--profile", help="Include only one profile/operation/route.")
     parser.add_argument(
         "--since",
@@ -638,6 +763,8 @@ def main() -> int:
         events,
         source_file=events_file,
         read_result=read_result,
+        pricing=load_pricing(args.pricing_file),
+        parent_model=args.parent_model,
     )
     if args.json:
         print(json.dumps(report, indent=2, sort_keys=True))

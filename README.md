@@ -30,7 +30,8 @@ copilot-router/
 │   └── bulk-writer/SKILL.md
 ├── com.github.copilot/hooks/hooks.json
 ├── config/
-│   └── capabilities.yaml
+│   ├── capabilities.yaml
+│   └── model_pricing.yaml
 ├── router/
 │   ├── contracts.py
 │   ├── registry.py
@@ -237,10 +238,45 @@ Filter the report or emit machine-readable output:
 
 ```powershell
 python .\copilot-router\scripts\router_gain.py --profile bulk-reader --since 7d
+python .\copilot-router\scripts\router_gain.py `
+  --parent-model claude-opus-4.8
 python .\copilot-router\scripts\router_gain.py --json
 ```
 
-The report separates primary-context reduction from whole-system usage:
+The default human report is intentionally small: it shows token processing and
+credit savings for `bulk-reader`, `bulk-writer`, and the total. Pass the model
+the user would have used directly with `--parent-model` (or set
+`COPILOT_ROUTER_PARENT_MODEL`) so the comparison is meaningful. Rates are loaded from
+`config/model_pricing.yaml` and are expressed as credits per million tokens.
+The worker model comes from each metrics event. The direct baseline uses the
+parent model recorded in `parent_model`, `primary_model`, or
+`primary_model_name`; events without pricing for both models are counted as
+unpriced instead of using a silent default.
+
+The credit formulas are:
+
+```text
+Direct credits =
+  original source input at the parent model's input rate
+  + returned output at the parent model's output rate
+
+Routed credits =
+  worker input/output at the worker model's rates
+  + returned output at the parent model's output rate
+```
+
+Input tokens can be split into regular input, cache-read, and cache-write
+tokens when those fields are present in telemetry. Use a different pricing
+file with:
+
+```powershell
+python .\copilot-router\scripts\router_gain.py `
+  --pricing-file .\path\to\model_pricing.yaml `
+  --json
+```
+
+Token counts remain available as diagnostics. The report separates primary
+context reduction from whole-system usage:
 
 ```text
 Primary context avoided = source tokens - returned summary tokens
@@ -258,6 +294,9 @@ These values use the rough estimate of four characters per token. They are not e
 Failed attempts that terminate through a subprocess timeout may have consumed
 tokens that the local process cannot observe, so reported net savings can be
 optimistic when timeouts occur.
+Credit results are also estimates: they depend on the configured rates and the
+telemetry fields available for each event. They do not guarantee the exact
+credits charged by a Copilot plan.
 
 ## Limitations
 

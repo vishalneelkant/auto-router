@@ -15,6 +15,105 @@ import router_gain
 
 
 class RouterGainTests(unittest.TestCase):
+    def test_loads_pricing_and_calculates_credit_savings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pricing_file = Path(directory) / "pricing.yaml"
+            pricing_file.write_text(
+                """
+version: 1
+unit: credits_per_million_tokens
+models:
+  gpt-5-mini:
+    input: 25
+    output: 200
+    cache_read: 2.5
+    cache_write: 0
+  claude-opus-4.8:
+    input: 500
+    output: 2500
+    cache_read: 50
+    cache_write: 625
+""",
+                encoding="utf-8",
+            )
+            pricing = router_gain.load_pricing(pricing_file)
+            report = router_gain.build_report(
+                [
+                    {
+                        "profile": "bulk-reader",
+                        "model": "gpt-5-mini",
+                        "parent_model": "claude-opus-4.8",
+                        "estimated_source_tokens": 5000,
+                        "worker_input_tokens": 5500,
+                        "worker_output_tokens": 600,
+                        "returned_summary_tokens": 500,
+                    }
+                ],
+                source_file=Path("metrics.jsonl"),
+                read_result=router_gain.ReadResult([], 1, 0),
+                pricing=pricing,
+            )
+
+        self.assertEqual(report["credits"]["records"], 1)
+        self.assertAlmostEqual(report["credits"]["direct_credits"], 3.75)
+        self.assertAlmostEqual(report["credits"]["routed_credits"], 1.5075)
+        self.assertAlmostEqual(report["credits"]["credits_saved"], 2.2425)
+
+    def test_credit_report_requires_parent_model_pricing(self):
+        pricing = router_gain.PricingCatalog(
+            models={
+                "gpt-5-mini": router_gain.ModelPricing(25, 200, 2.5, 0),
+            },
+            source_file=Path("pricing.yaml"),
+            unit="credits_per_million_tokens",
+        )
+        event = {
+            "model": "gpt-5-mini",
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 1000,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 100,
+        }
+
+        report = router_gain.build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=router_gain.ReadResult([event], 1, 0),
+            pricing=pricing,
+        )
+
+        self.assertEqual(report["credits"]["records"], 0)
+        self.assertEqual(report["credits"]["records_missing_model_pricing"], 1)
+
+    def test_credit_report_prices_cache_read_tokens(self):
+        pricing = router_gain.PricingCatalog(
+            models={
+                "gpt-5-mini": router_gain.ModelPricing(25, 200, 2.5, 0),
+                "claude-opus-4.8": router_gain.ModelPricing(500, 2500, 50, 625),
+            },
+            source_file=Path("pricing.yaml"),
+            unit="credits_per_million_tokens",
+        )
+        event = {
+            "model": "gpt-5-mini",
+            "parent_model": "claude-opus-4.8",
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 1000,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 100,
+            "worker_cache_read_tokens": 500,
+        }
+
+        report = router_gain.build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=router_gain.ReadResult([event], 1, 0),
+            pricing=pricing,
+        )
+
+        self.assertEqual(report["credits"]["records"], 1)
+        self.assertAlmostEqual(report["credits"]["routed_credits"], 0.28375)
+
     def test_normalizes_legacy_metrics_and_explains_net_overhead(self):
         event = {
             "profile": "bulk-reader",
@@ -34,7 +133,7 @@ class RouterGainTests(unittest.TestCase):
         self.assertEqual(record.end_to_end_routed_tokens, 1200)
         self.assertEqual(record.net_tokens_saved, -200)
 
-    def test_human_report_shows_formula_and_token_flow(self):
+    def test_human_report_shows_compact_credit_summary(self):
         output = self._run(
             [
                 {
@@ -46,13 +145,10 @@ class RouterGainTests(unittest.TestCase):
             ]
         )
 
-        self.assertIn("Primary context tokens saved:  900", output)
-        self.assertIn("Combined volume vs. source:    -200", output)
-        self.assertIn(
-            "Use 'Primary context tokens saved' above as the meaningful savings "
-            "number",
-            output,
-        )
+        self.assertIn("Copilot Router Credit Savings", output)
+        self.assertIn("Tokens processed", output)
+        self.assertIn("Total credits saved: N/A", output)
+        self.assertNotIn("Data Quality", output)
 
     def test_reports_positive_end_to_end_savings(self):
         read_result = router_gain.ReadResult([], 1, 0)
