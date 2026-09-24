@@ -8,8 +8,18 @@ models:
     output: 200
     cache_read: 2.5
     cache_write: 0
+  claude-haiku-4-5:
+    input: 20
+    output: 80
+    cache_read: 2
+    cache_write: 25
+  claude-sonnet-4.6:
+    input: 150
+    output: 600
+    cache_read: 15
+    cache_write: 0
   claude-opus-4.8:
     input: 500
     output: 2500
     cache_read: 50
-    cache_write: 625 
+    cache_write: 625

@@ -79,6 +79,8 @@ def build_parser() -> argparse.ArgumentParser:
         command_parser = subparsers.add_parser(command)
         _add_request_arguments(command_parser)
 
+    subparsers.add_parser("report", add_help=False)
+
     return parser
 
 
@@ -1634,9 +1636,13 @@ def _build_dispatcher_from_namespace(namespace: argparse.Namespace) -> RouterDis
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    effective_argv = list(argv) if argv is not None else sys.argv[1:]
+    if effective_argv and effective_argv[0] == "report":
+        from .gain import run_report
+        return run_report(effective_argv[1:])
     parser = build_parser()
     try:
-        namespace = parser.parse_args(argv)
+        namespace = parser.parse_args(effective_argv)
         request = build_request_from_cli(namespace)
         dispatcher = _build_dispatcher_from_namespace(namespace)
         if namespace.command == "route":

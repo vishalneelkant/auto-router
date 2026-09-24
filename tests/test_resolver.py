@@ -20,7 +20,7 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(profile["max_output_tokens"], 5000)
         self.assertEqual(
             [entry["id"] for entry in models],
-            ["fast", "quality-fallback"],
+            ["speed", "standard", "quality-fallback"],
         )
 
     def test_environment_override_has_highest_priority(self):
@@ -42,7 +42,7 @@ class ResolverTests(unittest.TestCase):
         ):
             command = resolver.build_copilot_command("test-model", "test prompt")
 
-        self.assertIn("-s", command)
+        self.assertNotIn("-s", command)
         self.assertIn("--no-ask-user", command)
         self.assertIn("--disable-builtin-mcps", command)
         self.assertIn("--available-tools=", command)
