@@ -142,7 +142,6 @@ def resolve_copilot_launcher() -> list[str]:
 
 def build_copilot_command(model: str, prompt: str) -> list[str]:
   return resolve_copilot_launcher() + [
-    "-s",
     "--available-tools=",
     "--no-ask-user",
     "--disable-builtin-mcps",
