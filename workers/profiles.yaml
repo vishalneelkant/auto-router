@@ -6,13 +6,17 @@ profiles:
     description: Read and summarize large source files
 
     models:
-      - id: fast
-        model: gpt-5-mini
+      - id: speed
+        model: claude-haiku-4-5
         priority: 1
+
+      - id: standard
+        model: gpt-5-mini
+        priority: 2
 
       - id: quality-fallback
         model: claude-sonnet-4.6
-        priority: 2
+        priority: 3
 
     max_output_tokens: 5000
 
@@ -20,12 +24,16 @@ profiles:
     description: Generate predictable repetitive code
 
     models:
-      - id: fast
-        model: gpt-5-mini
+      - id: speed
+        model: claude-haiku-4-5
         priority: 1
+
+      - id: standard
+        model: gpt-5-mini
+        priority: 2
 
       - id: quality-fallback
         model: claude-sonnet-4.6
-        priority: 2
+        priority: 3
 
     max_output_tokens: 4000

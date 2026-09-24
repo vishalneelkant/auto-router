@@ -48,7 +48,7 @@ except ImportError:  # pragma: no cover - defensive fallback for direct executio
 
 
 JsonMapping = Mapping[str, Any]
-DEFAULT_WORKER_CONCURRENCY = 4
+DEFAULT_WORKER_CONCURRENCY = 8
 WorkerExecutor = Callable[
     [RouteRequest, RouteDecision, str, int],
     tuple[str, str] | tuple[str, str, Mapping[str, int]],
