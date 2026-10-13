@@ -1,4 +1,4 @@
-"""Deterministic capability routing for Copilot Router."""
+"""Deterministic capability routing for Auto Router."""
 
 from __future__ import annotations
 

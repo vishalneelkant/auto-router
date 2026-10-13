@@ -7,7 +7,7 @@ profiles:
 
     models:
       - id: speed
-        model: claude-haiku-4-5
+        model: gpt-6-luna
         priority: 1
 
       - id: standard
@@ -17,6 +17,11 @@ profiles:
       - id: quality-fallback
         model: claude-sonnet-4.6
         priority: 3
+
+      - id: claude-code
+        backend: claude_code_cli
+        model: sonnet
+        priority: 1
 
     max_output_tokens: 5000
 
@@ -25,7 +30,7 @@ profiles:
 
     models:
       - id: speed
-        model: claude-haiku-4-5
+        model: gpt-6-luna
         priority: 1
 
       - id: standard
@@ -35,5 +40,10 @@ profiles:
       - id: quality-fallback
         model: claude-sonnet-4.6
         priority: 3
+
+      - id: claude-code
+        backend: claude_code_cli
+        model: sonnet
+        priority: 1
 
     max_output_tokens: 4000

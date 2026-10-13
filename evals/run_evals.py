@@ -53,12 +53,25 @@ def run_hook_case(case: dict[str, Any], fixture: Path) -> tuple[bool, str]:
         "toolName": case["tool_name"],
         "toolArgs": tool_args,
     }
-    environment = {"COPILOT_ROUTER_NESTED": "1"} if case.get("nested_worker") else {}
+    environment = {"AUTO_ROUTER_NESTED": "1"} if case.get("nested_worker") else {}
     output = io.StringIO()
-    with mock.patch.dict(os.environ, environment, clear=not environment), mock.patch.object(
+    handoff_result = mock.Mock(
+        summary="Auto Router evaluation summary.",
+        references=("fixture.py:1-12",),
+        model="eval-fake-model",
+    )
+    with mock.patch.dict(
+        os.environ,
+        environment,
+        clear=not environment,
+    ), mock.patch.object(
         sys,
         "stdin",
         io.StringIO(json.dumps(event)),
+    ), mock.patch.object(
+        check_file_size,
+        "run_read_handoff",
+        return_value=handoff_result,
     ), redirect_stdout(output):
         check_file_size.main()
 
@@ -182,7 +195,7 @@ def run_worker_benchmark(case: dict[str, Any], root: Path) -> list[dict[str, Any
         with mock.patch.dict(
             os.environ,
             {
-                "COPILOT_ROUTER_METRICS_FILE": str(
+                "AUTO_ROUTER_METRICS_FILE": str(
                     Path(cache_directory) / "metrics.jsonl"
                 )
             },
@@ -333,7 +346,7 @@ def run(verbosity: int) -> int:
         if verbosity:
             print(f"{marker:4} {name}: {details}")
 
-    with tempfile.TemporaryDirectory(prefix="copilot-router-evals-") as directory:
+    with tempfile.TemporaryDirectory(prefix="auto-router-evals-") as directory:
         root = Path(directory)
         for index, case in enumerate(cases["hook_cases"], start=1):
             fixture = root / f"hook-{index}.txt"
@@ -358,7 +371,7 @@ def run(verbosity: int) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run offline Copilot Router evaluations.")
+    parser = argparse.ArgumentParser(description="Run offline Auto Router evaluations.")
     parser.add_argument("-q", "--quiet", action="store_true", help="Print only the final summary.")
     args = parser.parse_args()
     return run(verbosity=0 if args.quiet else 1)

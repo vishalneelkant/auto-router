@@ -1,15 +1,17 @@
-# Copilot Router
+# Auto Router
 
-Copilot Router is a context-aware GitHub Copilot CLI plugin. It makes deterministic routing decisions from task risk, operation, file size, estimated context use, references, and independent task count. It can delegate bounded work to authenticated worker models or return structured actions for the parent Copilot session.
+Auto Router is a context-aware plugin for GitHub Copilot CLI and Claude Code CLI. It makes deterministic routing decisions from task risk, operation, file size, estimated context use, references, and independent task count. It can delegate bounded work to the host's authenticated CLI backend or return structured actions for the parent agent.
 
 ## Requirements
 
-- GitHub Copilot CLI 1.0.83 or later
-- An authenticated Copilot CLI session:
+- GitHub Copilot CLI 1.0.83 or later and/or Claude Code CLI
+- Authenticate the CLI used by your host:
 
 ```text
 copilot login
 ```
+
+For Claude Code, run `claude auth login` and complete its authentication.
 
 - Python 3.10 or later
 - PyYAML for `workers/resolver.py`:
@@ -18,17 +20,19 @@ copilot login
 python -m pip install pyyaml
 ```
 
-No `COPILOT_ROUTER_API_KEY` or `COPILOT_ROUTER_API_URL` is required. Model access is provided by the authenticated Copilot CLI.
+No `AUTO_ROUTER_API_KEY` or `AUTO_ROUTER_API_URL` is required. Worker access is provided by the authenticated CLI selected for the request.
 
 ## Plugin Layout
 
 ```text
-copilot-router/
+.
 ├── plugin.json
+├── .claude-plugin/plugin.json
 ├── skills/
 │   ├── bulk-reader/SKILL.md
 │   └── bulk-writer/SKILL.md
 ├── com.github.copilot/hooks/hooks.json
+├── hooks/hooks.json
 ├── config/
 │   ├── capabilities.yaml
 │   └── model_pricing.yaml
@@ -48,27 +52,30 @@ copilot-router/
 │   ├── bulk_write.sh
 │   ├── bulk_read.ps1
 │   ├── bulk_write.ps1
-│   └── check_file_size.py
+│   ├── check_file_size.py
+│   └── check_file_size_claude.py
 ├── workers/
 │   ├── profiles.yaml
-│   └── resolver.py
+│   ├── resolver.py
+│   └── claude_backend.py
 └── tests/
 ```
 
-Load the plugin for a local session:
+Load the plugin for a local session with either host:
 
 ```powershell
-copilot --plugin-dir .\copilot-router
+copilot --plugin-dir .
+claude --plugin-dir .
 ```
 
-The hook is intentionally limited to the `view` tool. Small files and targeted line ranges are allowed. Full-file reads are evaluated by the shared policy engine; the default bulk-read gate is above 350 lines, at least 3 files, or approximately 7000 tokens.
+The native hooks cover Copilot's `view` tool and Claude Code's `Read` tool. Small files and targeted line ranges are left to the host. Full-file reads are evaluated by the shared policy engine; the default bulk-read gate is above 350 lines, at least 3 files, or approximately 7000 tokens.
 
 ## Routing Engine
 
 Route a task without executing it:
 
 ```powershell
-python .\copilot-router\router\cli.py route `
+python .\router\cli.py route `
   --operation search `
   --risk low `
   --intent "Find callers and dependency impact" `
@@ -78,7 +85,7 @@ python .\copilot-router\router\cli.py route `
 Route and execute the selected action:
 
 ```powershell
-python .\copilot-router\router\cli.py execute `
+python .\router\cli.py execute `
   --operation read `
   --risk low `
   --expected-output summary `
@@ -93,6 +100,50 @@ Both commands emit one versioned JSON object. Result kinds are:
 - `fallback`: the parent model must handle the task directly.
 
 The parent retains debugging, architectural judgment, precise edits, high-risk or sensitive work, applying generated code, and final verification.
+
+## Automatic preToolUse Handoff
+
+When either host's pre-tool hook detects a qualifying full-file read, it automatically invokes the `bulk-reader` worker with a generic file-summary question. On success, the hook denies the original read and returns the validated summary and references in the permission-denial reason for the parent agent to use. The parent should not retry the full-file read; it can request targeted lines if the summary is insufficient. Copilot events use `toolName: "view"` and `toolArgs`; Claude Code events use `tool_name: "Read"` and `tool_input.file_path`. The router selects the matching worker backend.
+
+If the worker CLI is unavailable, times out, returns an error, or produces an unusable result, the hook logs the failure and allows the original read instead of blocking it. Hook timeouts are set to 150 seconds to exceed the bulk-reader's 120-second worker timeout.
+
+Illustrative event:
+
+```json
+{
+  "toolName": "view",
+  "toolArgs": {
+    "path": "src/example.py"
+  }
+}
+```
+
+Claude Code event:
+
+```json
+{
+  "tool_name": "Read",
+  "tool_input": {
+    "file_path": "src/example.py"
+  }
+}
+```
+
+No manual forwarding is needed for hooked reads. To run a read directly through the router with a custom, task-specific question, pass the event on standard input:
+
+PowerShell:
+
+```powershell
+python .\router\cli.py execute --request-file - --question "<the user's current task/question>"
+```
+
+Bash:
+
+```bash
+python3 ./router/cli.py execute --request-file - --question "<the user's current task/question>"
+```
+
+For direct CLI use, consume the validated result or fallback. Do not retry a full-file read that a hook successfully routed.
 
 ### Deterministic routes
 
@@ -111,7 +162,7 @@ Thresholds, timeouts, result schemas, risk ceilings, and execution kinds are con
 Unix/macOS:
 
 ```bash
-bash ./copilot-router/scripts/bulk_read.sh \
+bash ./scripts/bulk_read.sh \
   --question "Explain the request flow" \
   --paths src/service.py src/client.py
 ```
@@ -119,23 +170,23 @@ bash ./copilot-router/scripts/bulk_read.sh \
 Windows PowerShell:
 
 ```powershell
-.\copilot-router\scripts\bulk_read.ps1 `
+.\scripts\bulk_read.ps1 `
   --question "Explain the request flow" `
   --paths src/service.py src/client.py
 ```
 
-The script creates a routed request. If eligible, the dispatcher selects the `bulk-reader` logical profile, checks the cache, invokes Copilot CLI, validates the summary schema, and emits a `worker` result.
+The script creates a routed request. If eligible, the dispatcher selects the `bulk-reader` logical profile, checks the cache, invokes the selected worker CLI, validates the summary schema, and emits a `worker` result. Pass `--worker-backend claude_code_cli` to either wrapper to use Claude Code; the default remains `copilot_cli`.
 
-The router keeps each Copilot prompt below the practical command-line limit. Large summary requests are split into independently validated chunks and combined; generation requests that cannot be packaged safely return a typed fallback instead of silently truncating references.
+The router keeps each worker prompt below the practical command-line limit. Large summary requests are split into independently validated chunks and combined; generation requests that cannot be packaged safely return a typed fallback instead of silently truncating references.
 
 Large summary chunks are executed with bounded concurrency (four worker
 processes by default) to avoid serial Copilot CLI startup latency. Override
 the limit for a controlled experiment with
-`COPILOT_ROUTER_WORKER_CONCURRENCY`; values above eight are capped.
+`AUTO_ROUTER_WORKER_CONCURRENCY`; values above eight are capped.
 
 ## Knowledge Graph and Parallel Agents
 
-These routes execute in the parent Copilot host, not in nested workers. A `host_action` result contains the query, paths, suggested graph operations, or independent task descriptions. The parent invokes the appropriate `code-review-graph` tools or agents and remains responsible for merging and verifying results.
+These routes execute in the parent host, not in nested workers. A `host_action` result contains the query, paths, suggested graph operations, or independent task descriptions. The parent invokes the appropriate `code-review-graph` tools or agents and remains responsible for merging and verifying results.
 
 The router subprocess cannot reliably inspect which MCP tool families are
 installed in the parent session. Knowledge-graph actions therefore use
@@ -154,17 +205,25 @@ Validated worker results are cached by schema/capability version, normalized req
 The default cache location is:
 
 ```text
-%USERPROFILE%\.copilot-router\cache
+%USERPROFILE%\.auto-router\cache
 ```
 
-Relevant settings include `COPILOT_ROUTER_CACHE_DIR`, `COPILOT_ROUTER_CACHE_DISABLED`, `COPILOT_ROUTER_CACHE_BYPASS`, `COPILOT_ROUTER_CACHE_TTL_SECONDS`, and `COPILOT_ROUTER_CACHE_MAX_BYTES`.
+Before switching from the old `copilot-router` name, migrate existing cache and report data with:
+
+```powershell
+python .\scripts\migrate_state.py
+```
+
+The migration copies the legacy cache, telemetry, and metrics files without overwriting existing files or deleting the old directory. New default writes use `%USERPROFILE%\.auto-router`. Existing `COPILOT_ROUTER_*` settings remain readable as deprecated fallbacks; matching `AUTO_ROUTER_*` settings take precedence.
+
+Relevant settings include `AUTO_ROUTER_CACHE_DIR`, `AUTO_ROUTER_CACHE_DISABLED`, `AUTO_ROUTER_CACHE_BYPASS`, `AUTO_ROUTER_CACHE_TTL_SECONDS`, and `AUTO_ROUTER_CACHE_MAX_BYTES`.
 
 ## Telemetry
 
 Routing telemetry is redacted and excludes source, prompts, worker responses, credentials, and secrets. It records route decisions, duration, cache state, retry/validation/fallback outcomes, and token estimates in:
 
 ```text
-%USERPROFILE%\.copilot-router\telemetry.jsonl
+%USERPROFILE%\.auto-router\telemetry.jsonl
 ```
 
 `router_gain.py` reports route counts, success and fallback rates, cache hits, validation failures, retries, latency, and token estimates. Existing `metrics.jsonl` events remain supported.
@@ -178,7 +237,7 @@ Routing telemetry is redacted and excludes source, prompts, worker responses, cr
 Bulk-writer is for predictable, reference-based boilerplate only. It returns a schema-validated candidate inside a JSON result; it does not overwrite source files.
 
 ```powershell
-.\copilot-router\scripts\bulk_write.ps1 `
+.\scripts\bulk_write.ps1 `
   --question "Generate a test matching the reference style" `
   --paths tests\ExistingTest.java
 ```
@@ -196,12 +255,16 @@ profiles:
       - id: fast
         model: <Copilot-supported-model>
         priority: 1
+      - id: claude-code
+        backend: claude_code_cli
+        model: sonnet
+        priority: 1
 ```
 
-The model identifiers in `workers/profiles.yaml` must be accepted by the installed Copilot CLI and available to the authenticated account. You can override a profile for an experiment:
+Entries without a `backend` use `copilot_cli` for backward compatibility. Claude Code entries use `backend: claude_code_cli`; host hook events choose their matching backend automatically. Direct CLI requests and the bulk wrappers accept `--worker-backend copilot_cli` or `--worker-backend claude_code_cli`. For a session-wide default, set `AUTO_ROUTER_WORKER_BACKEND`; direct requests default to Copilot when it is unset. Each model identifier must be accepted by its selected CLI and available to that CLI's authenticated account. You can override the model for a profile:
 
 ```powershell
-$env:COPILOT_ROUTER_BULK_READER_MODEL = "<Copilot-supported-model>"
+$env:AUTO_ROUTER_BULK_READER_MODEL = "<model-supported-by-selected-backend>"
 ```
 
 ## Tests
@@ -209,44 +272,44 @@ $env:COPILOT_ROUTER_BULK_READER_MODEL = "<Copilot-supported-model>"
 Run the offline tests from the repository root:
 
 ```powershell
-python -m unittest discover -s copilot-router\tests -p "test_*.py" -v
+python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-The tests mock Copilot subprocess execution. They do not consume Copilot quota or send source files to an external API.
+The tests mock worker subprocess execution for both backends. They do not consume CLI quota or send source files to an external API.
 
 ## Token Usage Estimates
 
 Each successful delegation records an estimated event in:
 
 ```text
-%USERPROFILE%\.copilot-router\metrics.jsonl
+%USERPROFILE%\.auto-router\metrics.jsonl
 ```
 
 Override the location for a session or test:
 
 ```powershell
-$env:COPILOT_ROUTER_METRICS_FILE = "$PWD\router-metrics.jsonl"
+$env:AUTO_ROUTER_METRICS_FILE = "$PWD\router-metrics.jsonl"
 ```
 
 View an `rtk gain`-style summary:
 
 ```powershell
-python .\copilot-router\scripts\router_gain.py
+python .\scripts\router_gain.py
 ```
 
 Filter the report or emit machine-readable output:
 
 ```powershell
-python .\copilot-router\scripts\router_gain.py --profile bulk-reader --since 7d
-python .\copilot-router\scripts\router_gain.py `
+python .\scripts\router_gain.py --profile bulk-reader --since 7d
+python .\scripts\router_gain.py `
   --parent-model claude-opus-4.8
-python .\copilot-router\scripts\router_gain.py --json
+python .\scripts\router_gain.py --json
 ```
 
 The default human report is intentionally small: it shows token processing and
 credit savings for `bulk-reader`, `bulk-writer`, and the total. Pass the model
 the user would have used directly with `--parent-model` (or set
-`COPILOT_ROUTER_PARENT_MODEL`) so the comparison is meaningful. Rates are loaded from
+`AUTO_ROUTER_PARENT_MODEL`) so the comparison is meaningful. Rates are loaded from
 `config/model_pricing.yaml` and are expressed as credits per million tokens.
 The worker model comes from each metrics event. The direct baseline uses the
 parent model recorded in `parent_model`, `primary_model`, or
@@ -270,7 +333,7 @@ tokens when those fields are present in telemetry. Use a different pricing
 file with:
 
 ```powershell
-python .\copilot-router\scripts\router_gain.py `
+python .\scripts\router_gain.py `
   --pricing-file .\path\to\model_pricing.yaml `
   --json
 ```
@@ -290,21 +353,21 @@ and data-quality counts. Cache savings are reported only when cached records
 have explicitly marked non-cached records for the same profile; the estimate
 uses that profile's observed average worker processing cost.
 
-These values use the rough estimate of four characters per token. They are not exact Copilot billing or quota measurements. A positive primary reduction can coexist with a positive total token change because the worker is an additional Copilot session.
+These values use the rough estimate of four characters per token. They are not exact billing or quota measurements. A positive primary reduction can coexist with a positive total token change because the worker is an additional CLI session.
 Failed attempts that terminate through a subprocess timeout may have consumed
 tokens that the local process cannot observe, so reported net savings can be
 optimistic when timeouts occur.
 Credit results are also estimates: they depend on the configured rates and the
 telemetry fields available for each event. They do not guarantee the exact
-credits charged by a Copilot plan.
+credits charged by either provider.
 
 ## Limitations
 
-- Nested workers are additional Copilot CLI processes and may consume additional quota.
+- Nested workers are additional Copilot CLI or Claude Code CLI processes and may consume additional quota.
 - Context usage is estimated when the parent does not supply an explicit percentage.
 - Bulk-writer does not write candidate files automatically.
 - Bash scripts require Bash or WSL on Windows; use the PowerShell wrappers on Windows.
 - Host-action results require the parent agent to invoke graph tools or subagents.
-- A live worker smoke test requires an existing Copilot login and available model identifiers.
+- A live worker smoke test requires an existing login for the selected CLI and available model identifiers.
 
-To disable the plugin, remove `--plugin-dir .\copilot-router` from the Copilot invocation or disable the installed plugin through Copilot CLI plugin management.
+To disable the plugin, remove `--plugin-dir .` from the host invocation or disable it through the host's plugin management.

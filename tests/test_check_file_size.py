@@ -11,6 +11,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_file_size
+from router.hook_handoff import HookHandoff, HookHandoffError
 
 
 class CheckFileSizeTests(unittest.TestCase):
@@ -19,7 +20,7 @@ class CheckFileSizeTests(unittest.TestCase):
         if nested is not None:
             environment = mock.patch.dict(
                 os.environ,
-                {"COPILOT_ROUTER_NESTED": nested},
+                {"AUTO_ROUTER_NESTED": nested},
                 clear=True,
             )
 
@@ -51,10 +52,48 @@ class CheckFileSizeTests(unittest.TestCase):
             path = file.name
 
         try:
-            _, result = self.run_hook(
-                {"toolName": "view", "toolArgs": {"path": path}}
-            )
+            with mock.patch.object(
+                check_file_size,
+                "run_read_handoff",
+                return_value=HookHandoff(
+                    summary="The file defines the request handler.",
+                    references=(f"{path}:1-20",),
+                    model="test-model",
+                ),
+            ) as handoff:
+                _, result = self.run_hook(
+                    {"toolName": "view", "toolArgs": {"path": path}}
+                )
             self.assertEqual(result["permissionDecision"], "deny")
+            self.assertIn(
+                "The file defines the request handler.",
+                result["permissionDecisionReason"],
+            )
+            self.assertIn(f"{path}:1-20", result["permissionDecisionReason"])
+            handoff.assert_called_once()
+            self.assertEqual(
+                handoff.call_args.kwargs["worker_backend"],
+                "copilot_cli",
+            )
+        finally:
+            Path(path).unlink()
+
+    def test_allows_large_file_when_worker_fails(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as file:
+            file.write("line\n" * 351)
+            path = file.name
+
+        try:
+            with mock.patch.object(
+                check_file_size,
+                "run_read_handoff",
+                side_effect=HookHandoffError("worker unavailable"),
+            ), mock.patch("sys.stderr", new_callable=io.StringIO) as error_output:
+                _, result = self.run_hook(
+                    {"toolName": "view", "toolArgs": {"path": path}}
+                )
+            self.assertEqual(result["permissionDecision"], "allow")
+            self.assertIn("worker unavailable", error_output.getvalue())
         finally:
             Path(path).unlink()
 

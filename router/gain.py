@@ -14,11 +14,12 @@ from typing import Any, Iterable, Sequence
 
 import yaml
 
+from .compat import default_data_root, env_value
 from .telemetry import telemetry_path as default_telemetry_path
 
 
 DEFAULT_PRICING_FILE = Path(__file__).resolve().parent.parent / "config" / "model_pricing.yaml"
-_METRICS_ENV = "COPILOT_ROUTER_METRICS_FILE"
+_METRICS_ENV = "AUTO_ROUTER_METRICS_FILE"
 
 
 @dataclass(frozen=True)
@@ -81,10 +82,10 @@ class PricingCatalog:
 
 
 def metrics_path() -> Path:
-    configured = os.getenv(_METRICS_ENV)
+    configured = env_value(_METRICS_ENV)
     if configured:
         return Path(configured).expanduser()
-    return Path.home() / ".copilot-router" / "metrics.jsonl"
+    return default_data_root() / "metrics.jsonl"
 
 
 def load_pricing(path: Path) -> PricingCatalog:
@@ -903,7 +904,7 @@ def _format_rate(numerator: int, denominator: int) -> str:
 
 
 def print_human_report(report: dict[str, Any]) -> None:
-    print("Copilot Router Credit Savings")
+    print("Auto Router Credit Savings")
     print("=============================")
     print(f"Metrics: {report['source_file']}")
     baseline_model = report["pricing"].get("baseline_model")
@@ -1011,14 +1012,14 @@ def print_human_report(report: dict[str, Any]) -> None:
 
 def build_parser_for_report() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="copilot-router report",
-        description="Report Copilot Router credit costs and token diagnostics.",
+        prog="auto-router report",
+        description="Report Auto Router credit costs and token diagnostics.",
     )
     parser.add_argument(
         "--metrics-file",
         type=Path,
         default=metrics_path(),
-        help="Path to metrics.jsonl (default: ~/.copilot-router/metrics.jsonl).",
+        help="Path to metrics.jsonl (default: ~/.auto-router/metrics.jsonl).",
     )
     parser.add_argument(
         "--telemetry-file",
@@ -1034,7 +1035,7 @@ def build_parser_for_report() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--parent-model",
-        default=os.getenv("COPILOT_ROUTER_PARENT_MODEL"),
+        default=env_value("AUTO_ROUTER_PARENT_MODEL"),
         help="Model the user would have used directly, e.g. claude-opus-4.8.",
     )
     parser.add_argument("--profile", help="Include only one profile/operation/route.")

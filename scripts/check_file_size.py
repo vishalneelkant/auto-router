@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-Copilot Router - large file read guard.
+Auto Router - large file read guard.
 
 This hook is intended for Copilot CLI's preToolUse hook.
 
-MVP policy:
+Hook policy:
 - Only inspect the `view` tool.
 - Allow non-view tools unchanged.
 - Allow targeted reads of large files.
 - Allow missing/unreadable files so Copilot can return its normal tool error.
 - Allow files with <= 350 lines.
-- Deny full-file reads of files with > 350 lines.
+- Route larger full-file reads to the bulk-reader and deny the original read
+  only when a validated worker summary is returned.
+- Allow the original read if worker dispatch fails.
 """
 
 from __future__ import annotations
@@ -25,8 +27,14 @@ from typing import Any
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN_ROOT))
 
+from router.compat import env_value
 from router.context import ContextCollector
 from router.contracts import Operation, Risk, RouteRequest
+from router.hook_handoff import (
+    HookHandoffError,
+    format_handoff_reason,
+    run_read_handoff,
+)
 from router.policy import DeterministicPolicyRouter
 from router.registry import CapabilityRegistry
 
@@ -216,7 +224,7 @@ def deny(reason: str) -> int:
 
 def main() -> int:
     try:
-        if os.getenv("COPILOT_ROUTER_NESTED") == "1":
+        if env_value("AUTO_ROUTER_NESTED") == "1":
             return allow()
 
         event = read_hook_input()
@@ -275,22 +283,27 @@ def main() -> int:
         if decision.capability.name != "bulk-reader":
             return allow()
 
-        return deny(
-            f"Full-file read blocked by Copilot Router: "
-            f"'{path_value}' contains approximately "
-            f"{collected.routing_context.line_count} lines and "
-            f"{collected.routing_context.token_count} estimated tokens. "
-            f"Use the bulk-reader skill for a summary, then perform a "
-            f"targeted read for the relevant lines."
-        )
+        try:
+            handoff = run_read_handoff(
+                json.dumps(event),
+                worker_backend="copilot_cli",
+            )
+        except HookHandoffError as exc:
+            print(
+                f"[auto-router: worker unavailable; allowing full-file read: {exc}]",
+                file=sys.stderr,
+            )
+            return allow()
+
+        return deny(format_handoff_reason(handoff))
 
     except (json.JSONDecodeError, TypeError, ValueError) as exc:
         # Returning a structured deny is safer than crashing because
         # preToolUse command hooks are fail-closed on non-timeout errors.
-        return deny(f"Copilot Router could not evaluate the tool call: {exc}")
+        return deny(f"Auto Router could not evaluate the tool call: {exc}")
 
     except Exception as exc:  # pragma: no cover - defensive last resort
-        return deny(f"Copilot Router hook error: {type(exc).__name__}: {exc}")
+        return deny(f"Auto Router hook error: {type(exc).__name__}: {exc}")
 
 
 if __name__ == "__main__":

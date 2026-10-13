@@ -1,1 +1,1 @@
-"""Context-aware routing primitives for Copilot Router."""
+"""Context-aware routing primitives for Auto Router."""

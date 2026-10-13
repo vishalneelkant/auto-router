@@ -263,7 +263,7 @@ models:
             ]
         )
 
-        self.assertIn("Copilot Router Credit Savings", output)
+        self.assertIn("Auto Router Credit Savings", output)
         self.assertIn("Tokens processed", output)
         self.assertIn("Total credits saved: N/A", output)
         self.assertNotIn("Data Quality", output)

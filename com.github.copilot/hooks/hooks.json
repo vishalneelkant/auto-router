@@ -8,9 +8,9 @@
         "powershell": "python ${PLUGIN_ROOT}/scripts/check_file_size.py",
         "matcher": "^view$",
         "env": {
-          "COPILOT_ROUTER_PLUGIN_ROOT": "${PLUGIN_ROOT}"
+          "AUTO_ROUTER_PLUGIN_ROOT": "${PLUGIN_ROOT}"
         },
-        "timeoutSec": 5
+        "timeoutSec": 150
       }
     ]
   }

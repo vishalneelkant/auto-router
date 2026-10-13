@@ -497,7 +497,7 @@ class TestRunReport(unittest.TestCase):
         ]
         exit_code, output = self._run(events)
         self.assertEqual(exit_code, 0)
-        self.assertIn("Copilot Router Credit Savings", output)
+        self.assertIn("Auto Router Credit Savings", output)
 
     def test_run_report_output_file(self):
         events = [

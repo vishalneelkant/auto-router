@@ -23,10 +23,25 @@ class ResolverTests(unittest.TestCase):
             ["speed", "standard", "quality-fallback"],
         )
 
+    def test_resolves_only_models_for_claude_backend(self):
+        _, models = resolver.resolve_models(
+            "bulk-reader",
+            backend="claude_code_cli",
+        )
+
+        self.assertEqual(
+            [(entry["id"], entry["model"], entry["backend"]) for entry in models],
+            [("claude-code", "sonnet", "claude_code_cli")],
+        )
+
+    def test_rejects_unknown_worker_backend(self):
+        with self.assertRaisesRegex(RuntimeError, "Unsupported worker backend"):
+            resolver.resolve_models("bulk-reader", backend="unknown")
+
     def test_environment_override_has_highest_priority(self):
         with mock.patch.dict(
             os.environ,
-            {"COPILOT_ROUTER_BULK_READER_MODEL": "test-model"},
+            {"AUTO_ROUTER_BULK_READER_MODEL": "test-model"},
             clear=False,
         ):
             _, models = resolver.resolve_models("bulk-reader")
@@ -71,7 +86,7 @@ class ResolverTests(unittest.TestCase):
             result = resolver.call_model("test-model", "message", 100)
 
         self.assertEqual(result, "response")
-        self.assertEqual(captured["environment"]["COPILOT_ROUTER_NESTED"], "1")
+        self.assertEqual(captured["environment"]["AUTO_ROUTER_NESTED"], "1")
 
     def test_retryable_failure_detection(self):
         self.assertTrue(resolver.is_retryable_failure("Copilot CLI timed out"))

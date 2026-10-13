@@ -1,4 +1,4 @@
-"""Redacted JSONL telemetry helpers for Copilot Router."""
+"""Redacted JSONL telemetry helpers for Auto Router."""
 
 from __future__ import annotations
 
@@ -11,10 +11,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from .compat import default_data_root, legacy_env_name
+
 
 TELEMETRY_EVENT_SCHEMA_VERSION = 1
-TELEMETRY_FILE_ENV = "COPILOT_ROUTER_TELEMETRY_FILE"
-TELEMETRY_DATA_DIR_ENV = "COPILOT_ROUTER_DATA_DIR"
+TELEMETRY_FILE_ENV = "AUTO_ROUTER_TELEMETRY_FILE"
+TELEMETRY_DATA_DIR_ENV = "AUTO_ROUTER_DATA_DIR"
 DEFAULT_TELEMETRY_FILE_NAME = "telemetry.jsonl"
 
 _SENSITIVE_FIELD_NAMES = {
@@ -100,7 +102,7 @@ class TelemetryRecorder:
             return _append_event(self.destination, event, emit_errors=self.emit_errors)
         except (TelemetryError, TypeError, ValueError) as exc:
             if self.emit_errors:
-                print(f"[copilot-router: telemetry unavailable: {exc}]", file=sys.stderr)
+                print(f"[auto-router: telemetry unavailable: {exc}]", file=sys.stderr)
             return False
 
 
@@ -133,7 +135,17 @@ def telemetry_path() -> Path:
     if data_dir:
         return Path(data_dir).expanduser() / DEFAULT_TELEMETRY_FILE_NAME
 
-    return Path.home() / ".copilot-router" / DEFAULT_TELEMETRY_FILE_NAME
+    legacy_file = legacy_env_name(TELEMETRY_FILE_ENV)
+    configured = os.getenv(legacy_file) if legacy_file else None
+    if configured:
+        return Path(configured).expanduser()
+
+    legacy_data_dir = legacy_env_name(TELEMETRY_DATA_DIR_ENV)
+    data_dir = os.getenv(legacy_data_dir) if legacy_data_dir else None
+    if data_dir:
+        return Path(data_dir).expanduser() / DEFAULT_TELEMETRY_FILE_NAME
+
+    return default_data_root() / DEFAULT_TELEMETRY_FILE_NAME
 
 
 def _is_sensitive_key(name: Any) -> bool:
@@ -260,7 +272,7 @@ def _append_event(destination: Path, event: Mapping[str, Any], *, emit_errors: b
         return True
     except (OSError, TypeError, ValueError) as exc:
         if emit_errors:
-            print(f"[copilot-router: telemetry unavailable: {exc}]", file=sys.stderr)
+            print(f"[auto-router: telemetry unavailable: {exc}]", file=sys.stderr)
         return False
 
 

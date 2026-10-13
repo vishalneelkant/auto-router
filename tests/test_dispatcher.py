@@ -12,7 +12,12 @@ ROUTER_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROUTER_DIR))
 
 from router.contracts import ExecutionKind, FallbackResult, HostActionResult, Operation, Risk, RouteRequest, RoutingContext, WorkerResult
-from router.dispatcher import RouterDispatcher, build_parser, build_request_from_cli
+from router.dispatcher import (
+    DispatchInputError,
+    RouterDispatcher,
+    build_parser,
+    build_request_from_cli,
+)
 from router.dispatcher import main as dispatcher_main
 from router.cache import RouterCache
 
@@ -75,6 +80,14 @@ class DispatcherTests(unittest.TestCase):
 
             first = dispatcher.execute(request)
             second = dispatcher.execute(request)
+            claude_request_data = request.to_dict()
+            claude_request_data["request_id"] = "req-claude"
+            claude_request_data["payload"] = {
+                **request.payload,
+                "worker_backend": "claude_code_cli",
+            }
+            claude_request = RouteRequest.from_dict(claude_request_data)
+            third = dispatcher.execute(claude_request)
             telemetry_events = [
                 json.loads(line)
                 for line in (Path(directory) / "telemetry.jsonl")
@@ -88,14 +101,16 @@ class DispatcherTests(unittest.TestCase):
         self.assertTrue(first.payload["cache_hit"] is False)
         self.assertIsInstance(second, WorkerResult)
         self.assertTrue(second.payload["cache_hit"])
-        self.assertEqual(executor.call_count, 1)
+        self.assertIsInstance(third, WorkerResult)
+        self.assertFalse(third.payload["cache_hit"])
+        self.assertEqual(executor.call_count, 2)
         route_results = [
             event
             for event in telemetry_events
             if event["event_type"] == "route_result"
             and event.get("route") == "bulk-reader"
         ]
-        self.assertEqual(len(route_results), 2)
+        self.assertEqual(len(route_results), 3)
         self.assertEqual(route_results[0]["model"], "gpt-5-mini")
         self.assertGreater(route_results[0]["estimated_source_tokens"], 0)
         self.assertGreater(route_results[0]["worker_input_tokens"], 0)
@@ -103,6 +118,7 @@ class DispatcherTests(unittest.TestCase):
         self.assertGreater(route_results[0]["returned_summary_tokens"], 0)
         self.assertEqual(route_results[1]["worker_input_tokens"], 0)
         self.assertEqual(route_results[1]["worker_output_tokens"], 0)
+        self.assertGreater(route_results[2]["worker_input_tokens"], 0)
 
     def test_malformed_output_returns_fallback(self):
         with tempfile.TemporaryDirectory() as repo:
@@ -275,6 +291,242 @@ class DispatcherTests(unittest.TestCase):
         self.assertTrue(result.payload["fallback_required"])
         self.assertEqual(result.capability, "primary-model-fallback")
         self.assertIn("request risk is high", result.summary.lower())
+
+    def test_cli_executes_pre_tool_view_event_with_bulk_reader(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "large.py"
+            source.write_text("line\n" * 351, encoding="utf-8")
+            event_file = root / "pre-tool-event.json"
+            event_file.write_text(
+                json.dumps(
+                    {
+                        "toolName": "view",
+                        "toolArgs": json.dumps({"path": str(source)}),
+                    }
+                ),
+                encoding="utf-8",
+            )
+            worker_output = json.dumps(
+                {
+                    "schema_version": 1,
+                    "kind": "summary",
+                    "summary": "Summarized the blocked read.",
+                    "references": ["large.py:1"],
+                }
+            )
+            executor = mock.Mock(return_value=(worker_output, "gpt-5-mini"))
+            dispatcher = RouterDispatcher(
+                cache=RouterCache(
+                    root / "cache",
+                    ttl_seconds=60,
+                    max_total_bytes=100000,
+                ),
+                worker_executor=executor,
+                subprocess_runner=mock.Mock(),
+                telemetry_destination=root / "telemetry.jsonl",
+            )
+            stdout = io.StringIO()
+
+            with mock.patch(
+                "router.dispatcher._build_dispatcher_from_namespace",
+                return_value=dispatcher,
+            ), contextlib.redirect_stdout(stdout):
+                exit_code = dispatcher_main(
+                    [
+                        "execute",
+                        "--request-file",
+                        str(event_file),
+                        "--question",
+                        "Explain the request flow in this file.",
+                    ]
+                )
+
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(result["execution_kind"], "worker")
+        self.assertEqual(result["capability"], "bulk-reader")
+        self.assertEqual(result["summary"], "Summarized the blocked read.")
+        executor.assert_called_once()
+        self.assertEqual(
+            executor.call_args.args[0].payload["worker_backend"],
+            "copilot_cli",
+        )
+
+    def test_cli_normalizes_claude_read_event_for_claude_backend(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.py"
+            source.write_text("print('hello')\n", encoding="utf-8")
+            event_file = root / "pre-tool-event.json"
+            event_file.write_text(
+                json.dumps(
+                    {
+                        "tool_name": "Read",
+                        "tool_input": {"file_path": str(source)},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            namespace = build_parser().parse_args(
+                [
+                    "route",
+                    "--request-file",
+                    str(event_file),
+                    "--question",
+                    "Explain this file for the current task.",
+                ]
+            )
+
+            request = build_request_from_cli(namespace)
+
+        self.assertEqual(request.operation, Operation.READ)
+        self.assertEqual(request.payload["worker_backend"], "claude_code_cli")
+        self.assertEqual(request.payload["paths"], [str(source.resolve())])
+
+    def test_cli_requires_question_for_claude_read_event(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.py"
+            source.write_text("print('hello')\n", encoding="utf-8")
+            event_file = Path(directory) / "pre-tool-event.json"
+            event_file.write_text(
+                json.dumps(
+                    {
+                        "tool_name": "Read",
+                        "tool_input": {"file_path": str(source)},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            stderr = io.StringIO()
+
+            with contextlib.redirect_stderr(stderr):
+                exit_code = dispatcher_main(
+                    ["route", "--request-file", str(event_file)]
+                )
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("--question", stderr.getvalue())
+
+    def test_default_executor_uses_claude_backend_for_claude_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "large.py"
+            source.write_text("line\n" * 351, encoding="utf-8")
+            output = json.dumps(
+                {
+                    "schema_version": 1,
+                    "kind": "summary",
+                    "summary": "Claude summarized the file.",
+                    "references": ["large.py:1"],
+                }
+            )
+            runner = mock.Mock(
+                return_value=subprocess.CompletedProcess(
+                    args=["claude"],
+                    returncode=0,
+                    stdout=output,
+                    stderr="",
+                )
+            )
+            dispatcher = RouterDispatcher(
+                cache=RouterCache(
+                    root / "cache",
+                    ttl_seconds=60,
+                    max_total_bytes=100000,
+                ),
+                subprocess_runner=runner,
+                telemetry_destination=root / "telemetry.jsonl",
+            )
+            request = build_request_from_cli(
+                build_parser().parse_args(
+                    [
+                        "execute",
+                        "--operation",
+                        "read",
+                        "--risk",
+                        "low",
+                        "--intent",
+                        "Summarize the complete file.",
+                        "--paths",
+                        str(source),
+                        "--worker-backend",
+                        "claude_code_cli",
+                    ]
+                )
+            )
+
+            with mock.patch(
+                "router.dispatcher.claude_backend.build_claude_command",
+                return_value=["claude"],
+            ) as command_builder:
+                result = dispatcher.execute(request)
+
+        self.assertIsInstance(result, WorkerResult)
+        self.assertEqual(result.summary, "Claude summarized the file.")
+        command_builder.assert_called_once()
+        self.assertEqual(command_builder.call_args.args[0], "sonnet")
+        self.assertEqual(runner.call_args.args[0], ["claude"])
+        self.assertEqual(
+            runner.call_args.kwargs["env"]["AUTO_ROUTER_NESTED"],
+            "1",
+        )
+
+    def test_cli_requires_question_for_pre_tool_view_event(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "small.py"
+            source.write_text("print('hello')\n", encoding="utf-8")
+            event_file = root / "pre-tool-event.json"
+            event_file.write_text(
+                json.dumps(
+                    {
+                        "toolName": "view",
+                        "toolArgs": {"filePath": str(source)},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            stderr = io.StringIO()
+
+            with contextlib.redirect_stderr(stderr):
+                exit_code = dispatcher_main(
+                    ["route", "--request-file", str(event_file)]
+                )
+
+        self.assertEqual(exit_code, 1)
+        self.assertIn("--question", stderr.getvalue())
+
+    def test_cli_reads_pre_tool_view_event_from_stdin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "large.py"
+            source.write_text("line\n" * 351, encoding="utf-8")
+            event = {
+                "toolName": "view",
+                "toolArgs": json.dumps({"path": str(source)}),
+            }
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROUTER_DIR / "router" / "cli.py"),
+                    "route",
+                    "--request-file",
+                    "-",
+                    "--question",
+                    "Explain the request flow in this file.",
+                ],
+                input=json.dumps(event),
+                text=True,
+                capture_output=True,
+                cwd=root,
+                check=False,
+            )
+
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        route = json.loads(completed.stdout)
+        self.assertEqual(route["execution_kind"], "worker")
+        self.assertEqual(route["capability"]["name"], "bulk-reader")
 
     def test_cli_route_and_execute_from_request_file(self):
         with tempfile.TemporaryDirectory() as directory:

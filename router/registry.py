@@ -1,4 +1,4 @@
-"""YAML-backed capability registry for Copilot Router."""
+"""YAML-backed capability registry for Auto Router."""
 
 from __future__ import annotations
 

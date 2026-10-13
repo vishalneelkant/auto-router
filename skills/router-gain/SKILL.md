@@ -1,9 +1,9 @@
 ---
 name: router-gain
-description: Credit savings and token diagnostics reporter for the Copilot Router plugin
+description: Credit savings and token diagnostics reporter for the Auto Router plugin
 ---
 
-instructions: You report how many credits and tokens the Copilot Router has saved compared to sending the same work directly to the primary model. Read the output carefully and surface the key numbers — credits saved, savings percent, cache hits, and any data quality warnings. Do not invent numbers. If the report says N/A, tell the user why (likely no metrics recorded yet or missing pricing for a model).
+instructions: You report how many credits and tokens the Auto Router has saved compared to sending the same work directly to the primary model. Read the output carefully and surface the key numbers — credits saved, savings percent, cache hits, and any data quality warnings. Do not invent numbers. If the report says N/A, tell the user why (likely no metrics recorded yet or missing pricing for a model).
 
 Use this skill when the user asks any of the following:
 - How much is the router saving me?
@@ -13,7 +13,7 @@ Use this skill when the user asks any of the following:
 - Is the router paying off?
 - Show me router metrics / analytics / diagnostics
 
-From the `copilot-router` plugin directory, run the report script for the desired time window:
+From the `auto-router` plugin directory, run the report script for the desired time window:
 
 ```bash
 # Last 7 days (default human-readable output)
@@ -48,7 +48,7 @@ On Windows PowerShell, use the native entry point:
 .\scripts\report.ps1 --since 30d --group-by week --json
 ```
 
-The report reads from `~/.copilot-router/metrics.jsonl`, which is written automatically on every successful worker call. No configuration is required — the file exists as soon as the plugin has been used.
+The report reads from `~/.auto-router/metrics.jsonl`, which is written automatically on every successful worker call. No configuration is required — the file exists as soon as the plugin has been used.
 
 **Report sections explained:**
 

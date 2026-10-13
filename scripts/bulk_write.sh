@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-# Copilot Router bulk writer
+# Auto Router bulk writer
 #
 # Usage:
 #   bulk-write \
@@ -16,6 +16,7 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 ROUTER_CLI="$PROJECT_ROOT/router/cli.py"
 
 question=""
+worker_backend=""
 paths=()
 
 while [[ $# -gt 0 ]]; do
@@ -26,6 +27,15 @@ while [[ $# -gt 0 ]]; do
                 exit 1
             fi
             question="$2"
+            shift 2
+            ;;
+
+        --worker-backend)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: --worker-backend requires a value" >&2
+                exit 1
+            fi
+            worker_backend="$2"
             shift 2
             ;;
 
@@ -68,10 +78,16 @@ for path in "${paths[@]}"; do
     fi
 done
 
-python3 "$ROUTER_CLI" execute \
+router_args=(
     --operation generate \
     --risk low \
     --expected-output candidate_code \
     --question "$question" \
     --paths "${paths[@]}" \
     --references "${paths[@]}"
+)
+if [[ -n "$worker_backend" ]]; then
+    router_args+=(--worker-backend "$worker_backend")
+fi
+
+python3 "$ROUTER_CLI" execute "${router_args[@]}"

@@ -1,4 +1,4 @@
-"""Deterministic routing context collection for Copilot Router."""
+"""Deterministic routing context collection for Auto Router."""
 
 from __future__ import annotations
 

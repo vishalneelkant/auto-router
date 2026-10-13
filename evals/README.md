@@ -1,4 +1,4 @@
-# Copilot Router Evaluations
+# Auto Router Evaluations
 
 The eval suite validates the plugin's observable behavior without invoking live
 Copilot worker models or consuming quota.
@@ -6,7 +6,7 @@ Copilot worker models or consuming quota.
 Run it from the repository root:
 
 ```powershell
-python .\copilot-router\evals\run_evals.py
+python .\evals\run_evals.py
 ```
 
 The suite covers:

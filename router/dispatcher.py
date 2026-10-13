@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from .cache import CacheError, RouterCache
+from .compat import env_value
 from .context import CollectedContext, ContextCollector, collect_context
 from .contracts import (
     SCHEMA_VERSION,
@@ -42,9 +43,10 @@ from .telemetry import (
 from .validation import OutputValidationError, parse_worker_output
 
 try:
-    from workers import resolver
+    from workers import claude_backend, resolver
 except ImportError:  # pragma: no cover - defensive fallback for direct execution
     import resolver  # type: ignore[no-redef]
+    import claude_backend  # type: ignore[no-redef]
 
 
 JsonMapping = Mapping[str, Any]
@@ -72,7 +74,7 @@ class DispatchedPayload:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="copilot-router")
+    parser = argparse.ArgumentParser(prog="auto-router")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     for command in ("route", "execute"):
@@ -102,6 +104,7 @@ def _add_request_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cwd")
     parser.add_argument("--branch")
     parser.add_argument("--capabilities-path")
+    parser.add_argument("--worker-backend")
 
 
 def load_request_payload(
@@ -150,6 +153,7 @@ def build_request_from_cli(namespace: argparse.Namespace) -> RouteRequest:
             "repository",
             "cwd",
             "branch",
+            "worker_backend",
         )
     )
     payload = load_request_payload(
@@ -178,9 +182,107 @@ def _request_from_mapping(
             return _apply_convenience_overrides(request, overrides)
         return request
 
-    merged_payload = dict(payload)
+    is_copilot_pre_tool_event = "toolName" in payload or "toolArgs" in payload
+    is_claude_pre_tool_event = "tool_name" in payload or "tool_input" in payload
+    if is_copilot_pre_tool_event:
+        merged_payload = _pre_tool_event_to_request_mapping(payload)
+    elif is_claude_pre_tool_event:
+        merged_payload = _claude_pre_tool_event_to_request_mapping(payload)
+    else:
+        merged_payload = dict(payload)
     merged_payload.update(_convenience_overrides(namespace))
+    if (is_copilot_pre_tool_event or is_claude_pre_tool_event) and _coalesce_text(
+        merged_payload.get("intent"),
+        merged_payload.get("question"),
+    ) is None:
+        raise DispatchInputError(
+            "PreToolUse view/Read events require a task-specific question; "
+            "pass it with --question."
+        )
     return _request_from_convenience_mapping(merged_payload, namespace=namespace)
+
+
+def _pre_tool_event_to_request_mapping(
+    payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    if payload.get("toolName") != "view":
+        raise DispatchInputError(
+            "Only preToolUse events for the 'view' tool can be routed."
+        )
+
+    tool_args = payload.get("toolArgs")
+    if isinstance(tool_args, str):
+        if not tool_args.strip():
+            raise DispatchInputError("PreToolUse toolArgs must not be empty.")
+        try:
+            tool_args = json.loads(tool_args)
+        except json.JSONDecodeError as exc:
+            raise DispatchInputError(
+                f"PreToolUse toolArgs is not valid JSON: {exc.msg}"
+            ) from exc
+
+    if not isinstance(tool_args, dict):
+        raise DispatchInputError(
+            "PreToolUse toolArgs must be a JSON object or JSON string."
+        )
+
+    path = next(
+        (
+            value
+            for key in ("path", "filePath", "file_path")
+            if isinstance((value := tool_args.get(key)), str) and value.strip()
+        ),
+        None,
+    )
+    if path is None:
+        raise DispatchInputError(
+            "PreToolUse view events must include a file path in toolArgs."
+        )
+
+    request_mapping: dict[str, Any] = {
+        "operation": Operation.READ.value,
+        "risk": Risk.LOW.value,
+        "expected_output": "summary",
+        "paths": [path],
+        "worker_backend": "copilot_cli",
+    }
+    for key in ("question", "intent", "cwd", "repository", "branch"):
+        if key in payload:
+            request_mapping[key] = payload[key]
+    return request_mapping
+
+
+def _claude_pre_tool_event_to_request_mapping(
+    payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    if payload.get("tool_name") != "Read":
+        raise DispatchInputError(
+            "Only Claude Code PreToolUse events for the 'Read' tool can be routed."
+        )
+
+    tool_input = payload.get("tool_input")
+    if not isinstance(tool_input, Mapping):
+        raise DispatchInputError(
+            "Claude Code Read events must include a tool_input object."
+        )
+
+    path = tool_input.get("file_path")
+    if not isinstance(path, str) or not path.strip():
+        raise DispatchInputError(
+            "Claude Code Read events must include a file_path in tool_input."
+        )
+
+    request_mapping: dict[str, Any] = {
+        "operation": Operation.READ.value,
+        "risk": Risk.LOW.value,
+        "expected_output": "summary",
+        "paths": [path],
+        "worker_backend": "claude_code_cli",
+    }
+    for key in ("question", "intent", "cwd", "repository", "branch"):
+        if key in payload:
+            request_mapping[key] = payload[key]
+    return request_mapping
 
 
 def _looks_like_route_request(payload: Mapping[str, Any]) -> bool:
@@ -251,6 +353,9 @@ def _request_from_convenience_mapping(
         payload["expected_output"] = expected_output
     if data.get("question") is not None:
         payload["question"] = data.get("question")
+    worker_backend = _coalesce_text(data.get("worker_backend"))
+    if worker_backend is not None:
+        payload["worker_backend"] = worker_backend
     if context_usage_percent is not None:
         payload["context_usage_percent"] = context_usage_percent
 
@@ -299,6 +404,8 @@ def _convenience_overrides(namespace: argparse.Namespace) -> dict[str, Any]:
         overrides["cwd"] = namespace.cwd
     if namespace.branch is not None:
         overrides["branch"] = namespace.branch
+    if namespace.worker_backend is not None:
+        overrides["worker_backend"] = namespace.worker_backend
     return overrides
 
 
@@ -309,6 +416,8 @@ def _apply_convenience_overrides(
     payload = dict(request.payload)
     if "paths" in overrides:
         payload["paths"] = _normalize_strings(overrides.get("paths"))
+    if "worker_backend" in overrides:
+        payload["worker_backend"] = overrides["worker_backend"]
     references = request.references
     if "references" in overrides:
         references = _normalize_strings(overrides.get("references"))
@@ -555,6 +664,7 @@ class RouterDispatcher:
         worker_executor: WorkerExecutor | None = None,
         subprocess_runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
         resolver_module: Any = resolver,
+        claude_backend_module: Any = claude_backend,
         telemetry_destination: Path | str | None = None,
     ) -> None:
         self._registry = registry or CapabilityRegistry.from_default()
@@ -563,6 +673,7 @@ class RouterDispatcher:
         self._worker_executor = worker_executor or self._default_worker_executor
         self._subprocess_runner = subprocess_runner
         self._resolver = resolver_module
+        self._claude_backend = claude_backend_module
         self._telemetry_destination = (
             Path(telemetry_destination).expanduser()
             if telemetry_destination is not None
@@ -749,7 +860,7 @@ class RouterDispatcher:
                 "estimated_total_token_change": -net_tokens_saved,
             })
         except Exception as exc:  # pragma: no cover - metrics must never break routing
-            print(f"[copilot-router: metrics unavailable: {exc}]", file=sys.stderr)
+            print(f"[auto-router: metrics unavailable: {exc}]", file=sys.stderr)
 
     def _execute_host_action(
         self,
@@ -1249,7 +1360,7 @@ class RouterDispatcher:
         }
 
         sections = [
-            "You are the delegated Copilot Router worker.",
+            "You are the delegated Auto Router worker.",
             "Return only the requested JSON object. Do not add commentary, markdown, or fences.",
             instruction,
             f"Request JSON:\n{_safe_json_dumps(request_json)}",
@@ -1282,7 +1393,10 @@ class RouterDispatcher:
                 f"Capability '{capability.name}' does not declare a worker profile."
             )
 
-        profile, models = self._resolver.resolve_models(profile_name)
+        profile, models = self._resolver.resolve_models(
+            profile_name,
+            backend=self._selected_worker_backend(request),
+        )
         max_output_tokens = int(profile.get("max_output_tokens", 2000))
         wrapped_prompt = self._wrap_worker_prompt(prompt, max_output_tokens)
         if len(wrapped_prompt) <= self._resolver.MAX_PROMPT_CHARS:
@@ -1314,7 +1428,7 @@ class RouterDispatcher:
             )
 
         environment = os.environ.copy()
-        environment["COPILOT_ROUTER_NESTED"] = "1"
+        environment["AUTO_ROUTER_NESTED"] = "1"
         outputs: list[str] = []
         references: set[str] = set()
         selected_model = models[0]["model"]
@@ -1389,10 +1503,24 @@ class RouterDispatcher:
         worker_input_tokens = 0
         worker_output_tokens = 0
         for index, model_entry in enumerate(models):
-            command = self._resolver.build_copilot_command(
-                model_entry["model"],
-                prompt,
+            backend = (
+                _coalesce_text(model_entry.get("backend"))
+                or self._selected_worker_backend(request)
             )
+            if backend == "copilot_cli":
+                command_builder = self._resolver.build_copilot_command
+                output_validator = self._resolver.validate_worker_output
+                worker_label = "Copilot CLI"
+            elif backend == "claude_code_cli":
+                command_builder = self._claude_backend.build_claude_command
+                output_validator = self._claude_backend.validate_worker_output
+                worker_label = "Claude Code CLI"
+            else:
+                raise DispatchConfigurationError(
+                    f"Unsupported worker backend: {backend}"
+                )
+
+            command = command_builder(model_entry["model"], prompt)
             try:
                 completed = self._subprocess_runner(
                     command,
@@ -1413,7 +1541,7 @@ class RouterDispatcher:
             worker_output_tokens += _approximate_tokens(completed.stdout)
             if completed.returncode == 0:
                 return (
-                    self._resolver.validate_worker_output(completed.stdout),
+                    output_validator(completed.stdout),
                     model_entry["model"],
                     {
                         "worker_input_tokens": worker_input_tokens,
@@ -1423,7 +1551,7 @@ class RouterDispatcher:
 
             details = (completed.stderr or completed.stdout or "").strip()
             last_error = RuntimeError(
-                f"Copilot CLI failed with exit code {completed.returncode}: "
+                f"{worker_label} failed with exit code {completed.returncode}: "
                 f"{details[:1000]}"
             )
             if (
@@ -1443,8 +1571,14 @@ class RouterDispatcher:
             raise last_error
         raise RuntimeError("Worker execution failed without a specific error.")
 
+    def _selected_worker_backend(self, request: RouteRequest) -> str:
+        requested = request.payload.get("worker_backend")
+        if isinstance(requested, str) and requested.strip():
+            return requested.strip()
+        return env_value("AUTO_ROUTER_WORKER_BACKEND") or "copilot_cli"
+
     def _worker_concurrency(self) -> int:
-        configured = os.getenv("COPILOT_ROUTER_WORKER_CONCURRENCY")
+        configured = env_value("AUTO_ROUTER_WORKER_CONCURRENCY")
         if configured:
             try:
                 value = int(configured)
@@ -1530,6 +1664,7 @@ class RouterDispatcher:
             "operation": request.operation.value,
             "risk": request.risk.value,
             "capability": decision.capability.name,
+            "worker_backend": self._selected_worker_backend(request),
             "execution_kind": decision.execution_kind.value,
             "output_schema": decision.result_schema,
             "file_count": request.context.file_count,

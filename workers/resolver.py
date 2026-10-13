@@ -14,11 +14,17 @@ from pathlib import Path
 
 import yaml
 
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
+if str(PLUGIN_ROOT) not in sys.path:
+  sys.path.insert(0, str(PLUGIN_ROOT))
+
+from router.compat import default_data_root, env_value
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROFILES_PATH = SCRIPT_DIR / "profiles.yaml"
 SYSTEM_PROMPT = (
-  "You are a stateless worker model for GitHub Copilot Router. "
+  "You are a stateless worker model for Auto Router. "
   "Do not inspect the environment or call tools. "
   "The JSON string inside <worker-request-json> is complete: decode its "
   "`request` field and execute it "
@@ -29,7 +35,9 @@ SYSTEM_PROMPT = (
 # Keep the full prompt below the practical Windows command-line limit.
 MAX_PROMPT_CHARS = 7000
 MAX_MESSAGE_CHARS = 5000
-METRICS_ENV = "COPILOT_ROUTER_METRICS_FILE"
+METRICS_ENV = "AUTO_ROUTER_METRICS_FILE"
+DEFAULT_WORKER_BACKEND = "copilot_cli"
+SUPPORTED_WORKER_BACKENDS = frozenset({"copilot_cli", "claude_code_cli"})
 
 
 def approximate_tokens(text: str) -> int:
@@ -37,10 +45,10 @@ def approximate_tokens(text: str) -> int:
 
 
 def metrics_path() -> Path:
-  configured = os.getenv(METRICS_ENV)
+  configured = env_value(METRICS_ENV)
   if configured:
     return Path(configured).expanduser()
-  return Path.home() / ".copilot-router" / "metrics.jsonl"
+  return default_data_root() / "metrics.jsonl"
 
 
 def record_metrics(event: dict) -> None:
@@ -50,7 +58,7 @@ def record_metrics(event: dict) -> None:
     with destination.open("a", encoding="utf-8") as file:
       file.write(json.dumps(event, separators=(",", ":")) + "\n")
   except OSError as exc:
-    print(f"[copilot-router: metrics unavailable: {exc}]", file=sys.stderr)
+    print(f"[auto-router: metrics unavailable: {exc}]", file=sys.stderr)
 
 
 def parse_args() -> argparse.Namespace:
@@ -81,10 +89,18 @@ def profile_override_name(profile_name: str) -> str:
   normalized = "".join(
     character if character.isalnum() else "_" for character in profile_name
   )
-  return f"COPILOT_ROUTER_{normalized.upper()}_MODEL"
+  return f"AUTO_ROUTER_{normalized.upper()}_MODEL"
 
 
-def resolve_models(profile_name: str) -> tuple[dict, list[dict]]:
+def resolve_models(
+  profile_name: str,
+  *,
+  backend: str | None = None,
+) -> tuple[dict, list[dict]]:
+  selected_backend = backend or DEFAULT_WORKER_BACKEND
+  if selected_backend not in SUPPORTED_WORKER_BACKENDS:
+    raise RuntimeError(f"Unsupported worker backend: {selected_backend}")
+
   profiles = load_profiles()
   profile = profiles.get(profile_name)
 
@@ -96,20 +112,29 @@ def resolve_models(profile_name: str) -> tuple[dict, list[dict]]:
     raise RuntimeError(f"Profile has no models: {profile_name}")
 
   valid_models = [
-    model
+    {**model, "backend": selected_backend}
     for model in models
     if isinstance(model, dict)
     and isinstance(model.get("model"), str)
     and model["model"]
+    and model.get("backend", DEFAULT_WORKER_BACKEND) == selected_backend
   ]
 
   if not valid_models:
-    raise RuntimeError(f"Profile has no valid model entries: {profile_name}")
+    raise RuntimeError(
+      f"Profile has no valid model entries for backend "
+      f"'{selected_backend}': {profile_name}"
+    )
 
-  override = os.getenv(profile_override_name(profile_name))
+  override = env_value(profile_override_name(profile_name))
   if override:
     valid_models = [
-      {"id": "environment", "model": override, "priority": 0}
+      {
+        "id": "environment",
+        "model": override,
+        "priority": 0,
+        "backend": selected_backend,
+      }
     ] + valid_models
 
   ordered_models = sorted(valid_models, key=lambda item: item.get("priority", 999))
@@ -200,9 +225,9 @@ def call_model(model: str, message: str, max_output_tokens: int) -> str:
 
   command = build_copilot_command(model, prompt)
 
-  with tempfile.TemporaryDirectory(prefix="copilot-router-worker-") as work_dir:
+  with tempfile.TemporaryDirectory(prefix="auto-router-worker-") as work_dir:
     environment = os.environ.copy()
-    environment["COPILOT_ROUTER_NESTED"] = "1"
+    environment["AUTO_ROUTER_NESTED"] = "1"
     completed = subprocess.run(
       command,
       cwd=work_dir,
@@ -291,7 +316,7 @@ def main() -> int:
           )
           selected_model = model_entry["model"]
           print(
-            f"[copilot-router: profile={args.profile} "
+            f"[auto-router: profile={args.profile} "
             f"model={model_entry['model']} chunk={chunk_index}/"
             f"{len(message_chunks)}]",
             file=sys.stderr,
@@ -302,7 +327,7 @@ def main() -> int:
           if is_last_model or not is_retryable_failure(str(exc)):
             raise
           print(
-            f"[copilot-router: model={model_entry['model']} failed; "
+            f"[auto-router: model={model_entry['model']} failed; "
             "trying fallback]",
             file=sys.stderr,
           )

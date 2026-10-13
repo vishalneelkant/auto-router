@@ -1,33 +1,37 @@
 ---
 name: bulk-writer
-description: "Boilerplate code generator - delegates output-heavy work from Copilot CLI"
+description: "Boilerplate code generator - delegates output-heavy work from Copilot CLI or Claude Code"
 ---
 
 instructions: You generate code files based on a spec and reference files. Match the existing patterns, conventions, naming, and style exactly. Output only the code — no explanations, no markdown fences unless asked. If the spec is ambiguous, make reasonable choices that match the reference code's patterns.
 
-Use this skill only when the requested code is repetitive and a trustworthy reference implementation is available. The worker uses the logical `bulk-writer` profile from `workers/profiles.yaml` and runs through the authenticated Copilot CLI; do not request or configure an API key or API URL.
+Use this skill only when the requested code is repetitive and a trustworthy reference implementation is available. The worker uses the logical `bulk-writer` profile from `workers/profiles.yaml` and the selected authenticated CLI; do not request or configure an API key or API URL.
 
 Do not use this workflow for debugging fixes, security-sensitive code, migrations, deployment changes, architectural decisions, or code that requires independent design judgment.
 
-From the `copilot-router` plugin directory, run:
+From the `auto-router` plugin directory, run:
 
 ```bash
 bash ./scripts/bulk_write.sh \
 	--question "<specification and output requirements>" \
+	--worker-backend claude_code_cli \
 	--paths <reference-file> [<additional-reference-file> ...]
 ```
+
+Omit `--worker-backend` to use the default Copilot CLI backend.
 
 On Windows PowerShell, use the native entry point:
 
 ```powershell
 .\scripts\bulk_write.ps1 `
 	--question "<specification and output requirements>" `
+	--worker-backend claude_code_cli `
 	--paths <reference-file> [<additional-reference-file> ...]
 ```
 
 The reference files must be existing, readable source files that demonstrate the repository's expected style and behavior. Include only the context needed for the requested artifact. The script sends a versioned request through the deterministic router, which applies risk and context gates before delegating model selection.
 
-The current resolver enforces a bounded prompt size because Copilot CLI receives the prompt as a command-line argument. Use fewer or smaller reference files when it reports that the prompt is too large.
+The current resolver enforces a bounded prompt size because the selected CLI receives the prompt as a command-line argument. Use fewer or smaller reference files when it reports that the prompt is too large.
 
 The command returns a JSON result envelope. A `worker` result contains schema-validated candidate code; a `fallback` result must be handled by the parent agent. Candidate code remains untrusted and review-only. The router never writes it directly to an existing source file.
 

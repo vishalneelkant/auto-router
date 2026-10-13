@@ -1,0 +1,5 @@
+{
+  "name": "auto-router",
+  "version": "0.2.6",
+  "description": "Context-aware routing for Claude Code reads and worker execution"
+}

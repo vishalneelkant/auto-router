@@ -1,4 +1,4 @@
-"""Content-hash cache primitives for Copilot Router."""
+"""Content-hash cache primitives for Auto Router."""
 
 from __future__ import annotations
 
@@ -12,19 +12,21 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
 
+from .compat import default_data_root, env_value, legacy_env_name
+
 
 CACHE_ENTRY_SCHEMA_VERSION = 1
 CACHE_KEY_SCHEMA_VERSION = 1
 DEFAULT_CACHE_TTL_SECONDS = 24 * 60 * 60
 DEFAULT_CACHE_MAX_TOTAL_BYTES = 50 * 1024 * 1024
 
-CACHE_DIR_ENV = "COPILOT_ROUTER_CACHE_DIR"
-CACHE_DATA_DIR_ENV = "COPILOT_ROUTER_DATA_DIR"
-CACHE_TTL_ENV = "COPILOT_ROUTER_CACHE_TTL_SECONDS"
-CACHE_MAX_BYTES_ENV = "COPILOT_ROUTER_CACHE_MAX_BYTES"
-CACHE_DISABLED_ENV = "COPILOT_ROUTER_CACHE_DISABLED"
-CACHE_BYPASS_ENV = "COPILOT_ROUTER_CACHE_BYPASS"
-CACHE_SENSITIVE_ENV = "COPILOT_ROUTER_CACHE_SENSITIVE"
+CACHE_DIR_ENV = "AUTO_ROUTER_CACHE_DIR"
+CACHE_DATA_DIR_ENV = "AUTO_ROUTER_DATA_DIR"
+CACHE_TTL_ENV = "AUTO_ROUTER_CACHE_TTL_SECONDS"
+CACHE_MAX_BYTES_ENV = "AUTO_ROUTER_CACHE_MAX_BYTES"
+CACHE_DISABLED_ENV = "AUTO_ROUTER_CACHE_DISABLED"
+CACHE_BYPASS_ENV = "AUTO_ROUTER_CACHE_BYPASS"
+CACHE_SENSITIVE_ENV = "AUTO_ROUTER_CACHE_SENSITIVE"
 
 _RAW_FIELD_SUFFIXES = (
     "_text",
@@ -106,14 +108,14 @@ def _parse_utc_iso(value: str) -> dt.datetime:
 
 
 def _truthy_env(name: str) -> bool:
-    value = os.getenv(name)
+    value = env_value(name)
     if value is None:
         return False
     return value.strip().lower() in {"1", "true", "yes", "on", "enabled"}
 
 
 def _positive_int_env(name: str, default: int) -> int:
-    raw = os.getenv(name)
+    raw = env_value(name)
     if raw is None or not raw.strip():
         return default
     try:
@@ -124,10 +126,15 @@ def _positive_int_env(name: str, default: int) -> int:
 
 
 def default_cache_root() -> Path:
-    configured = os.getenv(CACHE_DIR_ENV) or os.getenv(CACHE_DATA_DIR_ENV)
+    configured = (
+        os.getenv(CACHE_DIR_ENV)
+        or os.getenv(CACHE_DATA_DIR_ENV)
+        or os.getenv(legacy_env_name(CACHE_DIR_ENV))
+        or os.getenv(legacy_env_name(CACHE_DATA_DIR_ENV))
+    )
     if configured:
         return Path(configured).expanduser()
-    return Path.home() / ".copilot-router" / "cache"
+    return default_data_root() / "cache"
 
 
 def _normalize_field_name(name: Any) -> str:

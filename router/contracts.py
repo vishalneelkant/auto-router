@@ -1,4 +1,4 @@
-"""Versioned routing contracts for Copilot Router."""
+"""Versioned routing contracts for Auto Router."""
 
 from __future__ import annotations
 
