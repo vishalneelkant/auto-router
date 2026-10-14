@@ -22,6 +22,93 @@ python -m pip install pyyaml
 
 No `AUTO_ROUTER_API_KEY` or `AUTO_ROUTER_API_URL` is required. Worker access is provided by the authenticated CLI selected for the request.
 
+## Install
+
+The GitHub repository is private. Authenticate to the account that has read access before installing.
+
+### GitHub Copilot CLI
+
+The installer clones this private GitHub repository through Git, so every user needs GitHub CLI (`gh`), Copilot CLI, and a GitHub account with read access to the repository. If your organization uses SSO, authorize the account for the organization as well. Run these commands in a normal PowerShell window as the same Windows user who runs Copilot; do not switch to an elevated Administrator window.
+
+```powershell
+gh auth login
+gh auth setup-git
+gh auth status
+git ls-remote https://github.com/Vishal-Neelkanth_teradata/auto-router.git HEAD
+copilot login
+copilot plugin install Vishal-Neelkanth_teradata/auto-router
+copilot plugin list
+```
+
+`git ls-remote` must succeed before installation; if it fails, resolve GitHub authentication or repository access first. `gh auth setup-git` configures Git to use the GitHub CLI login for the installer's non-interactive clone. The repository itself is the plugin, so do not add a `:subdirectory` suffix. Verify that `auto-router` appears in `copilot plugin list`, then start a new Copilot CLI session.
+
+If installation reports `Cannot prompt because user interactivity has been disabled`, run `gh auth login` and `gh auth setup-git` as the same Windows user, then confirm `git ls-remote` succeeds. If it reports `Access is denied (os error 5)`, first check `copilot plugin list`; the plugin may already have installed despite the error. If it is listed, restart Copilot CLI rather than reinstalling. If it is not listed, close Copilot CLI and remove only the failed checkout before retrying:
+
+```powershell
+$checkout = Join-Path $env:LOCALAPPDATA 'copilot\marketplaces\Vishal-Neelkanth_teradata--auto-router'
+if (Test-Path -LiteralPath $checkout) {
+    Remove-Item -LiteralPath $checkout -Recurse -Force
+}
+copilot plugin install Vishal-Neelkanth_teradata/auto-router
+```
+
+If removing that checkout is also denied, contact your IT administrator to check permissions on that exact folder; do not run the installer as Administrator or delete the whole Copilot data directory.
+
+When migrating from the former `copilot-router` plugin embedded in `vpt-viewpoint-e2e`, uninstall it first. In Windows Command Prompt, remove the old cached checkout if it remains:
+
+```cmd
+copilot plugin uninstall copilot-router
+if exist "%USERPROFILE%\.copilot\installed-plugins\_direct\Vishal-Neelkanth_teradata--vpt-viewpoint-e2e--copilot-router" rmdir /s /q "%USERPROFILE%\.copilot\installed-plugins\_direct\Vishal-Neelkanth_teradata--vpt-viewpoint-e2e--copilot-router"
+```
+
+### Claude Code: persistent user install
+
+Claude Code installs marketplace plugins. This repository contains the plugin manifest, but not a marketplace catalog, so create a small local catalog that points to the private GitHub repository:
+
+```powershell
+gh auth login
+gh auth setup-git
+claude auth login
+
+$catalog = Join-Path $env:USERPROFILE '.claude\marketplaces\auto-router-local'
+$manifest = Join-Path $catalog '.claude-plugin\marketplace.json'
+New-Item -ItemType Directory -Force -Path (Split-Path $manifest) | Out-Null
+
+@'
+{
+  "name": "auto-router-local",
+  "owner": { "name": "Vishal-Neelkanth_teradata" },
+  "plugins": [
+    {
+      "name": "auto-router",
+      "source": {
+        "source": "github",
+        "repo": "Vishal-Neelkanth_teradata/auto-router"
+      }
+    }
+  ]
+}
+'@ | Set-Content -LiteralPath $manifest -Encoding utf8
+
+claude plugin marketplace add $catalog
+claude plugin install auto-router@auto-router-local --scope user
+claude plugin list
+```
+
+The plugin loads in the next Claude Code session, or run `/reload-plugins` in an open session.
+
+### Claude Code: one session
+
+To load the plugin for one session without installing it through a marketplace:
+
+```powershell
+$plugin = Join-Path $env:USERPROFILE 'plugins\auto-router'
+gh repo clone Vishal-Neelkanth_teradata/auto-router $plugin
+claude --plugin-dir $plugin
+```
+
+The Claude Code hook invokes `python3`; on Windows, make sure `python3 --version` works and that PyYAML is installed for that interpreter.
+
 ## Plugin Layout
 
 ```text
@@ -61,7 +148,7 @@ No `AUTO_ROUTER_API_KEY` or `AUTO_ROUTER_API_URL` is required. Worker access is 
 └── tests/
 ```
 
-Load the plugin for a local session with either host:
+For local development, load the checked-out plugin for one session with either host:
 
 ```powershell
 copilot --plugin-dir .
