@@ -68,7 +68,7 @@ This repository is also a Claude Code marketplace (.claude-plugin/marketplace.js
 ```powershell
 gh auth login
 gh auth setup-git
-claude plugin marketplace add Vishal-Neelkanth_teradata/auto-router
+claude plugin marketplace add https://github.com/Vishal-Neelkanth_teradata/auto-router.git
 claude plugin install auto-router@auto-router-marketplace --scope user
 claude plugin list
 ```
