@@ -1,4 +1,4 @@
-# Auto Router
+﻿# Auto Router
 
 Auto Router is a context-aware plugin for GitHub Copilot CLI and Claude Code CLI. It makes deterministic routing decisions from task risk, operation, file size, estimated context use, references, and independent task count. It can delegate bounded work to the host's authenticated CLI backend or return structured actions for the parent agent.
 
@@ -24,11 +24,11 @@ No `AUTO_ROUTER_API_KEY` or `AUTO_ROUTER_API_URL` is required. Worker access is 
 
 ## Install
 
-The GitHub repository is private. Authenticate to the account that has read access before installing.
+The GitHub repository has **Internal** visibility, so any member of the Teradata GitHub enterprise can install it. Sign in with your Teradata GitHub account before installing.
 
 ### GitHub Copilot CLI
 
-The installer clones this private GitHub repository through Git, so every user needs GitHub CLI (`gh`), Copilot CLI, and a GitHub account with read access to the repository. If your organization uses SSO, authorize the account for the organization as well. Run these commands in a normal PowerShell window as the same Windows user who runs Copilot; do not switch to an elevated Administrator window.
+The installer clones this internal GitHub repository through Git, so every user needs GitHub CLI (`gh`), Copilot CLI, and their Teradata GitHub account. If your organization uses SSO, authorize the account as well. Run these commands in a normal PowerShell window as the same Windows user who runs Copilot; do not switch to an elevated Administrator window.
 
 ```powershell
 gh auth login
@@ -63,35 +63,13 @@ if exist "%USERPROFILE%\.copilot\installed-plugins\_direct\Vishal-Neelkanth_tera
 
 ### Claude Code: persistent user install
 
-Claude Code installs marketplace plugins. This repository contains the plugin manifest, but not a marketplace catalog, so create a small local catalog that points to the private GitHub repository:
+This repository is also a Claude Code marketplace (.claude-plugin/marketplace.json), so installation takes two commands:
 
 ```powershell
 gh auth login
 gh auth setup-git
-claude auth login
-
-$catalog = Join-Path $env:USERPROFILE '.claude\marketplaces\auto-router-local'
-$manifest = Join-Path $catalog '.claude-plugin\marketplace.json'
-New-Item -ItemType Directory -Force -Path (Split-Path $manifest) | Out-Null
-
-@'
-{
-  "name": "auto-router-local",
-  "owner": { "name": "Vishal-Neelkanth_teradata" },
-  "plugins": [
-    {
-      "name": "auto-router",
-      "source": {
-        "source": "github",
-        "repo": "Vishal-Neelkanth_teradata/auto-router"
-      }
-    }
-  ]
-}
-'@ | Set-Content -LiteralPath $manifest -Encoding utf8
-
-claude plugin marketplace add $catalog
-claude plugin install auto-router@auto-router-local --scope user
+claude plugin marketplace add Vishal-Neelkanth_teradata/auto-router
+claude plugin install auto-router@auto-router-marketplace --scope user
 claude plugin list
 ```
 
@@ -113,39 +91,39 @@ The Claude Code hook invokes `python3`; on Windows, make sure `python3 --version
 
 ```text
 .
-├── plugin.json
-├── .claude-plugin/plugin.json
-├── skills/
-│   ├── bulk-reader/SKILL.md
-│   └── bulk-writer/SKILL.md
-├── com.github.copilot/hooks/hooks.json
-├── hooks/hooks.json
-├── config/
-│   ├── capabilities.yaml
-│   └── model_pricing.yaml
-├── router/
-│   ├── contracts.py
-│   ├── registry.py
-│   ├── context.py
-│   ├── policy.py
-│   ├── dispatcher.py
-│   ├── validation.py
-│   ├── cache.py
-│   ├── telemetry.py
-│   ├── classifier.py
-│   └── cli.py
-├── scripts/
-│   ├── bulk_read.sh
-│   ├── bulk_write.sh
-│   ├── bulk_read.ps1
-│   ├── bulk_write.ps1
-│   ├── check_file_size.py
-│   └── check_file_size_claude.py
-├── workers/
-│   ├── profiles.yaml
-│   ├── resolver.py
-│   └── claude_backend.py
-└── tests/
+â”œâ”€â”€ plugin.json
+â”œâ”€â”€ .claude-plugin/plugin.json
+â”œâ”€â”€ skills/
+â”‚   â”œâ”€â”€ bulk-reader/SKILL.md
+â”‚   â””â”€â”€ bulk-writer/SKILL.md
+â”œâ”€â”€ com.github.copilot/hooks/hooks.json
+â”œâ”€â”€ hooks/hooks.json
+â”œâ”€â”€ config/
+â”‚   â”œâ”€â”€ capabilities.yaml
+â”‚   â””â”€â”€ model_pricing.yaml
+â”œâ”€â”€ router/
+â”‚   â”œâ”€â”€ contracts.py
+â”‚   â”œâ”€â”€ registry.py
+â”‚   â”œâ”€â”€ context.py
+â”‚   â”œâ”€â”€ policy.py
+â”‚   â”œâ”€â”€ dispatcher.py
+â”‚   â”œâ”€â”€ validation.py
+â”‚   â”œâ”€â”€ cache.py
+â”‚   â”œâ”€â”€ telemetry.py
+â”‚   â”œâ”€â”€ classifier.py
+â”‚   â””â”€â”€ cli.py
+â”œâ”€â”€ scripts/
+â”‚   â”œâ”€â”€ bulk_read.sh
+â”‚   â”œâ”€â”€ bulk_write.sh
+â”‚   â”œâ”€â”€ bulk_read.ps1
+â”‚   â”œâ”€â”€ bulk_write.ps1
+â”‚   â”œâ”€â”€ check_file_size.py
+â”‚   â””â”€â”€ check_file_size_claude.py
+â”œâ”€â”€ workers/
+â”‚   â”œâ”€â”€ profiles.yaml
+â”‚   â”œâ”€â”€ resolver.py
+â”‚   â””â”€â”€ claude_backend.py
+â””â”€â”€ tests/
 ```
 
 For local development, load the checked-out plugin for one session with either host:
