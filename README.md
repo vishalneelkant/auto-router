@@ -214,13 +214,15 @@ For direct CLI use, consume the validated result or fallback. Do not retry a ful
 
 | Route | Typical selection |
 | --- | --- |
-| `bulk-reader` | Large or multi-file read, search, or review |
-| `bulk-writer` | Low/medium-risk repetitive generation grounded by references |
+| `bulk-reader` | Read, summarize, search, or review 3+ files, a full file over 350 lines, or roughly 7,000+ tokens |
+| `bulk-writer` | Low/medium-risk repetitive boilerplate generation grounded by reference files |
 | `knowledge-graph` | Structural search, callers, dependencies, impact, architecture |
 | `parallel-agents` | Two or more explicitly independent work items |
 | `primary-model-fallback` | Ambiguous, debugging, precise-edit, sensitive, binary, high-risk, or unmatched work |
 
 Thresholds, timeouts, result schemas, risk ceilings, and execution kinds are configured in `config/capabilities.yaml`.
+
+The skill descriptions advertise these activation cases to the host. The automatic read hook is separate: it only intercepts qualifying full-file reads and does not invoke `bulk-writer`.
 
 ## Delegated Reads
 
