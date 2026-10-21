@@ -978,9 +978,10 @@ def print_human_report(report: dict[str, Any]) -> None:
     if missing_pricing:
         unpriced = ", ".join(report["credits"].get("unpriced_models") or []) or "unknown"
         print(
-            f"Excluded from credits: {missing_pricing} record(s) without model pricing "
-            f"({unpriced}). Add missing model rates to config/model_pricing.yaml "
-            "or provide --parent-model."
+            f"Excluded from credits: {missing_pricing} record(s) with unpriced "
+            f"model(s) ({unpriced}). Add a verified rate or pricing alias to "
+            "config/model_pricing.yaml; otherwise these records remain excluded "
+            "from credit estimates."
         )
     print(
         "Tokens processed means worker input plus worker output. Direct credits "

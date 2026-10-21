@@ -109,6 +109,51 @@ models:
         self.assertEqual(report["credits"]["records"], 1)
         self.assertEqual(report["credits"]["records_missing_model_pricing"], 0)
 
+    def test_repository_pricing_aliases_resolve_to_configured_models(self):
+        pricing_file = Path(__file__).resolve().parents[1] / "config" / "model_pricing.yaml"
+        pricing = load_pricing(pricing_file)
+        expected_aliases = {
+            "haiku": "claude-haiku-4-5",
+            "sonnet": "claude-sonnet-4.6",
+            "opus": "claude-opus-4.8",
+        }
+        for alias, model in expected_aliases.items():
+            with self.subTest(alias=alias):
+                self.assertEqual(pricing.aliases[alias], model)
+                self.assertIs(pricing.get(alias), pricing.models[model])
+
+    def test_unpriced_worker_model_is_excluded_and_named_in_human_report(self):
+        pricing = _make_pricing()
+        event = {
+            "profile": "bulk-reader",
+            "model": "gpt-6-luna",
+            "parent_model": "claude-opus-4.8",
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 1200,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 100,
+        }
+        report = build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=ReadResult([event], 1, 0),
+            pricing=pricing,
+        )
+
+        self.assertEqual(report["credits"]["records"], 0)
+        self.assertEqual(report["credits"]["records_missing_model_pricing"], 1)
+        self.assertEqual(report["credits"]["unpriced_models"], ["gpt-6-luna"])
+        self.assertIsNone(report["credits"]["credits_saved"])
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            print_human_report(report)
+        output = buf.getvalue()
+        self.assertIn("Excluded from credits: 1 record(s)", output)
+        self.assertIn("gpt-6-luna", output)
+        self.assertIn("verified rate or pricing alias", output)
+        self.assertNotIn("--parent-model", output)
+
 
 class TestOperationField(unittest.TestCase):
     def test_operation_extracted_when_different_from_profile(self):
@@ -440,6 +485,7 @@ class TestDynamicProfileReport(unittest.TestCase):
         output = buf.getvalue()
         self.assertIn("bulk-reader", output)
         self.assertIn("custom-profile", output)
+        self.assertNotIn("Excluded from credits", output)
 
     def test_data_quality_warning_shown_when_missing(self):
         events = [
@@ -510,6 +556,26 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         report = json.loads(output)
         self.assertEqual(report["tokens"]["records"], 1)
+
+    def test_run_report_json_keeps_structured_unpriced_fields(self):
+        events = [
+            {
+                "profile": "bulk-reader",
+                "model": "gpt-6-luna",
+                "parent_model": "claude-opus-4.8",
+                "estimated_source_tokens": 1000,
+                "worker_input_tokens": 1200,
+                "worker_output_tokens": 100,
+                "returned_summary_tokens": 100,
+            }
+        ]
+        exit_code, output = self._run(events, "--json")
+
+        self.assertEqual(exit_code, 0)
+        report = json.loads(output)
+        self.assertEqual(report["credits"]["records_missing_model_pricing"], 1)
+        self.assertEqual(report["credits"]["unpriced_models"], ["gpt-6-luna"])
+        self.assertNotIn("Excluded from credits", output)
 
     def test_run_report_human(self):
         events = [

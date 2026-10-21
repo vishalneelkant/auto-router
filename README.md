@@ -410,7 +410,10 @@ the user would have used directly with `--parent-model` (or set
 The worker model comes from each metrics event. The direct baseline uses the
 parent model recorded in `parent_model`, `primary_model`, or
 `primary_model_name`; events without pricing for both models are counted as
-unpriced instead of using a silent default.
+unpriced instead of using a silent default. The human report identifies
+unpriced model names and excludes those records from credit savings. JSON keeps
+the structured `records_missing_model_pricing` and `unpriced_models` fields
+without adding a prose warning.
 
 The credit formulas are:
 
