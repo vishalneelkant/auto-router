@@ -415,6 +415,11 @@ unpriced model names and excludes those records from credit savings. JSON keeps
 the structured `records_missing_model_pricing` and `unpriced_models` fields
 without adding a prose warning.
 
+Net token savings compare source tokens against worker input/output plus the
+returned summary and include cache-hit records. The cache row's estimated worker
+tokens avoided is shown separately; adding that estimate again to net savings
+would double-count cache hits.
+
 The credit formulas are:
 
 ```text

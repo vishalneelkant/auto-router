@@ -264,8 +264,10 @@
         "host": "copilot",
         "tier": "standard",
         "prompt": "Implement a bounded update to the status message",
-        "expected_unpriced_model": "gpt-6-luna",
-        "expect_unpriced": true
+        "source_tokens": 10000,
+        "worker_input_tokens": 9500,
+        "worker_output_tokens": 100,
+        "returned_summary_tokens": 150
       }
     ]
   },

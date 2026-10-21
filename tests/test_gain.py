@@ -122,11 +122,26 @@ models:
                 self.assertEqual(pricing.aliases[alias], model)
                 self.assertIs(pricing.get(alias), pricing.models[model])
 
+    def test_repository_gpt_pricing_matches_configured_rates(self):
+        pricing_file = Path(__file__).resolve().parents[1] / "config" / "model_pricing.yaml"
+        pricing = load_pricing(pricing_file)
+        expected_rates = {
+            "gpt-6-luna": (10, 50, 1, 12.5),
+            "gpt-6.1-sol": (200, 1000, 10, 250),
+        }
+        for model, expected in expected_rates.items():
+            with self.subTest(model=model):
+                rates = pricing.models[model]
+                self.assertEqual(
+                    (rates.input, rates.output, rates.cache_read, rates.cache_write),
+                    expected,
+                )
+
     def test_unpriced_worker_model_is_excluded_and_named_in_human_report(self):
         pricing = _make_pricing()
         event = {
             "profile": "bulk-reader",
-            "model": "gpt-6-luna",
+            "model": "unlisted-worker-model",
             "parent_model": "claude-opus-4.8",
             "estimated_source_tokens": 1000,
             "worker_input_tokens": 1200,
@@ -142,7 +157,7 @@ models:
 
         self.assertEqual(report["credits"]["records"], 0)
         self.assertEqual(report["credits"]["records_missing_model_pricing"], 1)
-        self.assertEqual(report["credits"]["unpriced_models"], ["gpt-6-luna"])
+        self.assertEqual(report["credits"]["unpriced_models"], ["unlisted-worker-model"])
         self.assertIsNone(report["credits"]["credits_saved"])
 
         buf = io.StringIO()
@@ -150,7 +165,7 @@ models:
             print_human_report(report)
         output = buf.getvalue()
         self.assertIn("Excluded from credits: 1 record(s)", output)
-        self.assertIn("gpt-6-luna", output)
+        self.assertIn("unlisted-worker-model", output)
         self.assertIn("verified rate or pricing alias", output)
         self.assertNotIn("--parent-model", output)
 
@@ -358,6 +373,9 @@ class TestCacheCredits(unittest.TestCase):
         )
         self.assertIsNotNone(report["cache"]["cache_credits_saved"])
         self.assertGreater(report["cache"]["cache_credits_saved"], 0)
+        self.assertEqual(report["tokens"]["records"], 2)
+        self.assertEqual(report["tokens"]["net_tokens_saved"], 1300)
+        self.assertEqual(report["cache"]["estimated_worker_tokens_avoided"], 500)
 
 
 class TestGroupBy(unittest.TestCase):
@@ -561,7 +579,7 @@ class TestRunReport(unittest.TestCase):
         events = [
             {
                 "profile": "bulk-reader",
-                "model": "gpt-6-luna",
+                "model": "unlisted-worker-model",
                 "parent_model": "claude-opus-4.8",
                 "estimated_source_tokens": 1000,
                 "worker_input_tokens": 1200,
@@ -574,7 +592,7 @@ class TestRunReport(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         report = json.loads(output)
         self.assertEqual(report["credits"]["records_missing_model_pricing"], 1)
-        self.assertEqual(report["credits"]["unpriced_models"], ["gpt-6-luna"])
+        self.assertEqual(report["credits"]["unpriced_models"], ["unlisted-worker-model"])
         self.assertNotIn("Excluded from credits", output)
 
     def test_run_report_human(self):
@@ -590,6 +608,36 @@ class TestRunReport(unittest.TestCase):
         exit_code, output = self._run(events)
         self.assertEqual(exit_code, 0)
         self.assertIn("Auto Router Credit Savings", output)
+        self.assertIn("Net tokens saved vs direct:", output)
+
+    def test_run_report_human_explains_cache_hits_are_included(self):
+        events = [
+            {
+                "profile": "bulk-reader",
+                "model": "claude-haiku-4-5",
+                "parent_model": "claude-opus-4.8",
+                "cache_hit": False,
+                "estimated_source_tokens": 1000,
+                "worker_input_tokens": 400,
+                "worker_output_tokens": 100,
+                "returned_summary_tokens": 100,
+            },
+            {
+                "profile": "bulk-reader",
+                "model": "claude-haiku-4-5",
+                "parent_model": "claude-opus-4.8",
+                "cache_hit": True,
+                "estimated_source_tokens": 1000,
+                "worker_input_tokens": 0,
+                "worker_output_tokens": 0,
+                "returned_summary_tokens": 100,
+            },
+        ]
+        exit_code, output = self._run(events)
+        self.assertEqual(exit_code, 0)
+        self.assertIn("Net tokens saved vs direct: +1,300 (65.00%)", output)
+        self.assertIn("includes 1 cache-hit record", output)
+        self.assertIn("estimated worker tokens avoided by cache are shown separately", output)
 
     def test_run_report_output_file(self):
         events = [

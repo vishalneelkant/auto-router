@@ -14,6 +14,16 @@ models:
     output: 200
     cache_read: 2.5
     cache_write: 0
+  gpt-6-luna:
+    input: 10
+    output: 50
+    cache_read: 1
+    cache_write: 12.5
+  gpt-6.1-sol:
+    input: 200
+    output: 1000
+    cache_read: 10
+    cache_write: 250
   claude-haiku-4-5:
     input: 20
     output: 80

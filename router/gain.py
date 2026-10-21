@@ -974,6 +974,16 @@ def print_human_report(report: dict[str, Any]) -> None:
         f"Total credits saved: {_format_credits(report['credits']['credits_saved'], signed=True)} "
         f"({_format_percent(report['credits']['savings_percent'])})"
     )
+    tokens = report.get("tokens", {})
+    net_tokens_saved = tokens.get("net_tokens_saved")
+    if net_tokens_saved is not None:
+        cache_record_count = cache.get("token_records", 0)
+        cache_record_label = "record" if cache_record_count == 1 else "records"
+        print(
+            f"Net tokens saved vs direct: {_format_tokens(net_tokens_saved, signed=True)} "
+            f"({_format_percent(tokens.get('net_savings_percent'))}); includes "
+            f"{cache_record_count} cache-hit {cache_record_label}."
+        )
     missing_pricing = report["credits"].get("records_missing_model_pricing", 0)
     if missing_pricing:
         unpriced = ", ".join(report["credits"].get("unpriced_models") or []) or "unknown"
@@ -984,7 +994,9 @@ def print_human_report(report: dict[str, Any]) -> None:
             "from credit estimates."
         )
     print(
-        "Tokens processed means worker input plus worker output. Direct credits "
+        "Tokens processed means worker input plus worker output. Cache-hit records "
+        "are included in net token savings; estimated worker tokens avoided by "
+        "cache are shown separately and are not added again. Direct credits "
         "estimate the cost if the parent model handled the original input."
     )
 

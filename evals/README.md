@@ -51,8 +51,7 @@ every workload.
 
 The profile-selection cost matrix compares priced routes with the fixed
 `claude-opus-4.8` primary-model baseline. The Copilot `gpt-6-luna` standard
-profile is checked for correct selection but intentionally reported as
-unpriced; no credit savings are claimed for it until a checked-in rate exists.
+profile is now included using its configured rates in `config/model_pricing.yaml`.
 These scenarios are synthetic and do not predict whether native delegation
 will be beneficial for every prompt.
 
