@@ -20,7 +20,7 @@ profiles:
 
       - id: claude-code
         backend: claude_code_cli
-        model: sonnet
+        model: haiku
         priority: 1
 
     max_output_tokens: 5000
@@ -43,7 +43,7 @@ profiles:
 
       - id: claude-code
         backend: claude_code_cli
-        model: sonnet
+        model: haiku
         priority: 1
 
     max_output_tokens: 4000

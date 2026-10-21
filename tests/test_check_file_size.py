@@ -48,7 +48,7 @@ class CheckFileSizeTests(unittest.TestCase):
 
     def test_denies_large_full_file_read(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
-            file.write("line\n" * 351)
+            file.write("x='123456789'\n" * 351)
             path = file.name
 
         try:
@@ -80,7 +80,7 @@ class CheckFileSizeTests(unittest.TestCase):
 
     def test_allows_large_file_when_worker_fails(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
-            file.write("line\n" * 351)
+            file.write("x='123456789'\n" * 351)
             path = file.name
 
         try:
@@ -99,7 +99,7 @@ class CheckFileSizeTests(unittest.TestCase):
 
     def test_allows_targeted_large_file_read(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
-            file.write("line\n" * 351)
+            file.write("x='123456789'\n" * 351)
             path = file.name
 
         try:
@@ -115,7 +115,7 @@ class CheckFileSizeTests(unittest.TestCase):
 
     def test_allows_view_range_large_file_read(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
-            file.write("line\n" * 351)
+            file.write("x='123456789'\n" * 351)
             path = file.name
 
         try:
@@ -131,7 +131,7 @@ class CheckFileSizeTests(unittest.TestCase):
 
     def test_allows_serialized_view_range_large_file_read(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
-            file.write("line\n" * 351)
+            file.write("x='123456789'\n" * 351)
             path = file.name
 
         try:
@@ -144,6 +144,20 @@ class CheckFileSizeTests(unittest.TestCase):
             self.assertEqual(result["permissionDecision"], "allow")
         finally:
             Path(path).unlink()
+
+    def test_hook_failure_allows_read(self):
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+            check_file_size,
+            "read_hook_input",
+            side_effect=RuntimeError("hook failure"),
+        ), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            exit_code = check_file_size.main()
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            json.loads(output.getvalue()),
+            {"permissionDecision": "allow"},
+        )
 
     def test_allows_nested_camel_case_range(self):
         self.assertTrue(

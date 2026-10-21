@@ -14,8 +14,9 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 ROUTER_CLI = PLUGIN_ROOT / "router" / "cli.py"
 HOOK_EXECUTION_TIMEOUT_SECONDS = 145
 GENERIC_READ_QUESTION = (
-    "Summarize the file's purpose, structure, key declarations, and important "
-    "caveats. Include relevant file and line references."
+    "Return a compact outline: one line per key declaration or section as "
+    "'L<start>-L<end> <name>: <purpose>', then any important caveats. "
+    "Omit unremarkable code."
 )
 SUPPORTED_BACKENDS = frozenset({"copilot_cli", "claude_code_cli"})
 
@@ -121,7 +122,7 @@ def format_handoff_reason(handoff: HookHandoff) -> str:
     if handoff.model:
         sections.append(f"Worker model: {handoff.model}")
     sections.append(
-        "Use this summary for the current task; request targeted line reads only "
-        "if more detail is needed."
+        "Use this outline for the current task; read only the needed line ranges "
+        "with a targeted view if exact code is required."
     )
     return "\n\n".join(sections)

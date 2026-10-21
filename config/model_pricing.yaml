@@ -2,6 +2,12 @@ version: 1
 unit: credits_per_million_tokens
 baseline_model: claude-opus-4.8
 
+# Map short CLI model names to their pricing entries.
+aliases:
+  sonnet: claude-sonnet-4.6
+  haiku: claude-haiku-4-5
+  opus: claude-opus-4.8
+
 models:
   gpt-5-mini:
     input: 25

@@ -31,6 +31,7 @@ def _make_pricing(
     *,
     baseline: str = "claude-opus-4.8",
     extra: dict | None = None,
+    aliases: dict[str, str] | None = None,
 ) -> PricingCatalog:
     models = {
         "gpt-5-mini": ModelPricing(25, 200, 2.5, 0),
@@ -45,6 +46,7 @@ def _make_pricing(
         source_file=Path("pricing.yaml"),
         unit="credits_per_million_tokens",
         baseline_model=baseline,
+        aliases=aliases or {},
     )
 
 
@@ -57,6 +59,8 @@ class TestModelPricing(unittest.TestCase):
 version: 1
 unit: credits_per_million_tokens
 baseline_model: claude-opus-4.8
+aliases:
+  haiku: claude-haiku-4-5
 models:
   claude-haiku-4-5:
     input: 20
@@ -82,6 +86,28 @@ models:
         self.assertIn("claude-sonnet-4.6", pricing.models)
         self.assertEqual(pricing.models["claude-haiku-4-5"].input, 20)
         self.assertEqual(pricing.models["claude-sonnet-4.6"].input, 150)
+        self.assertEqual(pricing.get("haiku").input, 20)
+
+    def test_cli_model_alias_is_priced_in_credit_report(self):
+        pricing = _make_pricing(aliases={"sonnet": "claude-sonnet-4.6"})
+        event = {
+            "model": "sonnet",
+            "parent_model": "claude-opus-4.8",
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 1200,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 100,
+        }
+
+        report = build_report(
+            [event],
+            source_file=Path("metrics.jsonl"),
+            read_result=ReadResult([event], 1, 0),
+            pricing=pricing,
+        )
+
+        self.assertEqual(report["credits"]["records"], 1)
+        self.assertEqual(report["credits"]["records_missing_model_pricing"], 0)
 
 
 class TestOperationField(unittest.TestCase):

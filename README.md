@@ -133,7 +133,7 @@ copilot --plugin-dir .
 claude --plugin-dir .
 ```
 
-The native hooks cover Copilot's `view` tool and Claude Code's `Read` tool. Small files and targeted line ranges are left to the host. Full-file reads are evaluated by the shared policy engine; the default bulk-read gate is above 350 lines, at least 3 files, or approximately 7000 tokens.
+The native hooks cover Copilot's `view` tool and Claude Code's `Read` tool. Small files and targeted line ranges are left to the host. Full-file reads are evaluated by the shared policy engine; the default bulk-read gate is above 350 lines, at least 3 files, or approximately 7000 tokens, with a 1200-token minimum to avoid routing small contexts where worker overhead dominates.
 
 ## Routing Engine
 
@@ -171,6 +171,31 @@ The parent retains debugging, architectural judgment, precise edits, high-risk o
 When either host's pre-tool hook detects a qualifying full-file read, it automatically invokes the `bulk-reader` worker with a generic file-summary question. On success, the hook denies the original read and returns the validated summary and references in the permission-denial reason for the parent agent to use. The parent should not retry the full-file read; it can request targeted lines if the summary is insufficient. Copilot events use `toolName: "view"` and `toolArgs`; Claude Code events use `tool_name: "Read"` and `tool_input.file_path`. The router selects the matching worker backend.
 
 If the worker CLI is unavailable, times out, returns an error, or produces an unusable result, the hook logs the failure and allows the original read instead of blocking it. Hook timeouts are set to 150 seconds to exceed the bulk-reader's 120-second worker timeout.
+
+## Automatic Native Profile Guidance
+
+Prompt hooks can recommend a native subagent profile for clear, low-risk
+delegated work. The host remains the orchestrator: Auto Router does not start a
+second CLI process, replace native delegation, or call a classifier model.
+
+Guidance is enabled by default. Disable only Auto Router's prompt guidance with:
+
+```powershell
+$env:AUTO_ROUTER_AUTO_SELECTION_ENABLED = "false"
+```
+
+With guidance enabled, focused reads can select `quick-reader`, bounded
+implementation can select `standard-worker`, and substantial non-debugging
+analysis can select `deep-investigator`. Claude profiles set model and effort
+(`haiku/low`, `sonnet/medium`, `opus/high`). Copilot profiles set model only
+(`gpt-5-mini`, `gpt-6-luna`, `claude-sonnet-4.6`); they do not change the user's
+`autoTier` or other global settings. Explicit model choices remain authoritative.
+
+High-risk, security-sensitive, debugging, ambiguous, and unsupported prompts
+receive no profile recommendation and stay with the host. Turning the flag off
+does not disable the existing read/view worker hooks or any host-native
+subagent. Claude profiles are in `agents/`; Copilot profiles are in
+`com.github.copilot/agents/`.
 
 Illustrative event:
 
@@ -343,6 +368,10 @@ python -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 The tests mock worker subprocess execution for both backends. They do not consume CLI quota or send source files to an external API.
+
+The offline evaluation also checks profile selection and host mappings,
+high-risk/debug/ambiguous fallback, explicit model overrides, opt-out behavior,
+and estimated net credit/token savings with prompt-hint token overhead.
 
 ## Token Usage Estimates
 

@@ -19,10 +19,17 @@ The suite covers:
   primary-model fallback when the parent lacks `code-review-graph`.
 - Golden summary facts and references from a deterministic fake worker.
 - Worker result schema behavior through `RouterDispatcher`.
+- Native profile selection and host-specific model/effort mappings for Claude
+  and Copilot.
+- Opt-out behavior, explicit model overrides, and conservative fallback for
+  high-risk, debugging, and ambiguous prompts.
 - Cache miss followed by cache hit.
 - Approximate primary-context reduction from source to summary.
 - A deterministic credit-savings matrix using the production
   `router_gain.py` calculation and rates from `config/model_pricing.yaml`.
+- Task-aware profile cost scenarios that include the prompt-hint token overhead
+  at the primary model's input rate and assert positive estimated net token
+  savings for priced routes.
 - Worker latency measurement.
 
 Token estimates use the same rough convention as the router metrics:
@@ -41,6 +48,13 @@ credits, saved credits, the savings percentage, and net token change.
 This is a deterministic benchmark of the checked-in rates and scenarios. It
 does not represent exact Copilot billing or guarantee the same savings for
 every workload.
+
+The profile-selection cost matrix compares priced routes with the fixed
+`claude-opus-4.8` primary-model baseline. The Copilot `gpt-6-luna` standard
+profile is checked for correct selection but intentionally reported as
+unpriced; no credit savings are claimed for it until a checked-in rate exists.
+These scenarios are synthetic and do not predict whether native delegation
+will be beneficial for every prompt.
 
 This suite measures routing and implementation behavior. It does not prove
 that a live Copilot model is available or that a model produces high-quality

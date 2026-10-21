@@ -1,0 +1,189 @@
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+
+ROUTER_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROUTER_DIR))
+
+from router.selection import (
+    auto_selection_enabled,
+    profile_for,
+    recommend_profile,
+    selection_enabled_from_environment,
+)
+from router.selection_hook import process_prompt_event
+
+
+class ProfileSelectionTests(unittest.TestCase):
+    def test_selects_quick_standard_and_deep_profiles(self):
+        cases = (
+            ("Summarize the route behavior in router/policy.py", "quick"),
+            ("Add a unit test for the compatibility helper", "standard"),
+            ("Analyze architecture trade-offs across multiple modules", "deep"),
+        )
+        for prompt, expected_tier in cases:
+            with self.subTest(prompt=prompt):
+                recommendation = recommend_profile(prompt)
+                self.assertIsNotNone(recommendation)
+                self.assertEqual(recommendation.tier, expected_tier)
+
+    def test_keeps_high_risk_debugging_and_uncertain_requests_with_host(self):
+        prompts = (
+            "Review authentication and authorization for vulnerabilities",
+            "Debug the failing request and inspect the stack trace",
+            "What should I do next?",
+        )
+        for prompt in prompts:
+            with self.subTest(prompt=prompt):
+                self.assertIsNone(recommend_profile(prompt))
+
+    def test_explicit_model_choice_suppresses_recommendation(self):
+        self.assertIsNone(
+            recommend_profile("Summarize the router policy and use Haiku")
+        )
+        self.assertIsNone(recommend_profile("Implement this change with model=sonnet"))
+
+    def test_profile_mappings_match_host_capabilities(self):
+        self.assertEqual(
+            profile_for("claude", "quick").model,
+            "haiku",
+        )
+        self.assertEqual(profile_for("claude", "quick").effort, "low")
+        self.assertEqual(profile_for("claude", "standard").model, "sonnet")
+        self.assertEqual(profile_for("claude", "standard").effort, "medium")
+        self.assertEqual(profile_for("claude", "deep").model, "opus")
+        self.assertEqual(profile_for("claude", "deep").effort, "high")
+        self.assertEqual(profile_for("copilot", "quick").model, "gpt-5-mini")
+        self.assertIsNone(profile_for("copilot", "quick").effort)
+        self.assertEqual(profile_for("copilot", "standard").model, "gpt-6-luna")
+        self.assertIsNone(profile_for("copilot", "standard").effort)
+        self.assertEqual(
+            profile_for("copilot", "deep").model,
+            "claude-sonnet-4.6",
+        )
+        self.assertIsNone(profile_for("copilot", "deep").effort)
+
+    def test_native_agent_frontmatter_matches_profile_mapping(self):
+        host_profiles = {
+            "claude": (
+                ("quick", "quick-reader.md"),
+                ("standard", "standard-worker.md"),
+                ("deep", "deep-investigator.md"),
+            ),
+            "copilot": (
+                ("quick", "auto-router-quick-reader.agent.md"),
+                ("standard", "auto-router-standard-worker.agent.md"),
+                ("deep", "auto-router-deep-investigator.agent.md"),
+            ),
+        }
+        for host, profiles in host_profiles.items():
+            directory = (
+                ROUTER_DIR / "agents"
+                if host == "claude"
+                else ROUTER_DIR / "com.github.copilot" / "agents"
+            )
+            for tier, filename in profiles:
+                with self.subTest(host=host, tier=tier):
+                    profile = profile_for(host, tier)
+                    content = (directory / filename).read_text(encoding="utf-8")
+                    frontmatter = content.split("---", 2)[1]
+                    metadata = yaml.safe_load(frontmatter)
+                    self.assertEqual(metadata["model"], profile.model)
+                    if host == "claude":
+                        self.assertEqual(metadata["name"], profile.profile_id)
+                        self.assertEqual(metadata["effort"], profile.effort)
+                    else:
+                        self.assertEqual(metadata["name"], profile.agent_name)
+                        self.assertNotIn("effort", metadata)
+
+    def test_prompt_hooks_are_registered_for_both_hosts(self):
+        claude_hooks = json.loads(
+            (ROUTER_DIR / "hooks" / "hooks.json").read_text(encoding="utf-8")
+        )["hooks"]
+        copilot_hooks = json.loads(
+            (
+                ROUTER_DIR
+                / "com.github.copilot"
+                / "hooks"
+                / "hooks.json"
+            ).read_text(encoding="utf-8")
+        )["hooks"]
+        claude_command = claude_hooks["UserPromptSubmit"][0]["hooks"][0]["args"]
+        copilot_command = copilot_hooks["userPromptTransformed"][0]["bash"]
+        self.assertIn("selection_hook.py", claude_command[0])
+        self.assertIn("selection_hook.py", copilot_command)
+
+    def test_enabled_flag_defaults_on_and_supports_legacy_name(self):
+        self.assertTrue(auto_selection_enabled())
+        self.assertFalse(auto_selection_enabled("false"))
+        self.assertTrue(auto_selection_enabled("enabled"))
+        with self.assertRaises(ValueError):
+            auto_selection_enabled("sometimes")
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(selection_enabled_from_environment())
+        with mock.patch.dict(
+            os.environ,
+            {"COPILOT_ROUTER_AUTO_SELECTION_ENABLED": "off"},
+            clear=True,
+        ):
+            self.assertFalse(selection_enabled_from_environment())
+
+
+class PromptHookAdapterTests(unittest.TestCase):
+    def test_claude_receives_context_for_native_agent(self):
+        result = process_prompt_event(
+            "claude",
+            {"prompt": "Summarize the request lifecycle"},
+        )
+        context = result["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(
+            result["hookSpecificOutput"]["hookEventName"],
+            "UserPromptSubmit",
+        )
+        self.assertIn("auto-router:quick-reader", context)
+        self.assertIn("native agent", context)
+
+    def test_copilot_rewrites_transformed_prompt_without_losing_it(self):
+        prompt = "Find the worker backend in the transformed request"
+        result = process_prompt_event(
+            "copilot",
+            {"transformedPrompt": prompt, "prompt": "ignored original"},
+        )
+        modified = result["modifiedTransformedPrompt"]
+        self.assertTrue(modified.startswith(prompt))
+        self.assertIn("auto-router-quick-reader", modified)
+        self.assertNotIn("ignored original", modified)
+
+    def test_disabled_or_already_routed_prompt_emits_no_guidance(self):
+        prompt = "Summarize the request lifecycle"
+        self.assertEqual(
+            process_prompt_event("claude", {"prompt": prompt}, enabled=False),
+            {},
+        )
+        self.assertEqual(
+            process_prompt_event(
+                "copilot",
+                {
+                    "prompt": (
+                        f"{prompt}\n\nAuto Router profile recommendation: "
+                        "auto-router-quick-reader"
+                    )
+                },
+            ),
+            {},
+        )
+
+    def test_unknown_host_is_reported(self):
+        with self.assertRaises(ValueError):
+            process_prompt_event("unknown", {"prompt": "Summarize this"})
+
+
+if __name__ == "__main__":
+    unittest.main()

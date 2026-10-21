@@ -15,6 +15,7 @@ from router.contracts import ExecutionKind, FallbackResult, HostActionResult, Op
 from router.dispatcher import (
     DispatchInputError,
     RouterDispatcher,
+    _number_lines,
     build_parser,
     build_request_from_cli,
 )
@@ -23,6 +24,9 @@ from router.cache import RouterCache
 
 
 class DispatcherTests(unittest.TestCase):
+    def test_number_lines_adds_one_based_source_locations(self):
+        self.assertEqual(_number_lines("first\nsecond"), "1|first\n2|second")
+
     def setUp(self) -> None:
         self.base_context = RoutingContext(
             repository="demo",
@@ -296,7 +300,7 @@ class DispatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "large.py"
-            source.write_text("line\n" * 351, encoding="utf-8")
+            source.write_text("x='1234567'\n" * 351, encoding="utf-8")
             event_file = root / "pre-tool-event.json"
             event_file.write_text(
                 json.dumps(
@@ -412,7 +416,7 @@ class DispatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "large.py"
-            source.write_text("line\n" * 351, encoding="utf-8")
+            source.write_text("x='1234567'\n" * 351, encoding="utf-8")
             output = json.dumps(
                 {
                     "schema_version": 1,
@@ -463,9 +467,14 @@ class DispatcherTests(unittest.TestCase):
                 result = dispatcher.execute(request)
 
         self.assertIsInstance(result, WorkerResult)
-        self.assertEqual(result.summary, "Claude summarized the file.")
-        command_builder.assert_called_once()
-        self.assertEqual(command_builder.call_args.args[0], "sonnet")
+        self.assertEqual(
+            result.summary,
+            "Claude summarized the file.\n\nClaude summarized the file.",
+        )
+        self.assertEqual(command_builder.call_count, 2)
+        self.assertTrue(
+            all(call.args[0] == "haiku" for call in command_builder.call_args_list)
+        )
         self.assertEqual(runner.call_args.args[0], ["claude"])
         self.assertEqual(
             runner.call_args.kwargs["env"]["AUTO_ROUTER_NESTED"],
@@ -501,7 +510,7 @@ class DispatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "large.py"
-            source.write_text("line\n" * 351, encoding="utf-8")
+            source.write_text("x='1234567'\n" * 351, encoding="utf-8")
             event = {
                 "toolName": "view",
                 "toolArgs": json.dumps({"path": str(source)}),
@@ -593,7 +602,7 @@ class DispatcherTests(unittest.TestCase):
             small = root / "small.py"
             large = root / "large.py"
             small.write_text("one line\n", encoding="utf-8")
-            large.write_text("line\n" * 400, encoding="utf-8")
+            large.write_text("x='123456789'\n" * 400, encoding="utf-8")
             request = self._worker_request(
                 root,
                 paths=[small],
@@ -624,7 +633,7 @@ class DispatcherTests(unittest.TestCase):
             small = root / "small.py"
             large = root / "large.py"
             small.write_text("one line\n", encoding="utf-8")
-            large.write_text("line\n" * 400, encoding="utf-8")
+            large.write_text("x='123456789'\n" * 400, encoding="utf-8")
             request_file = root / "request.json"
             request_file.write_text(
                 json.dumps(
@@ -695,7 +704,7 @@ class DispatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "large.py"
-            source.write_text("print('large payload')\n" * 400, encoding="utf-8")
+            source.write_text("x='123456789'\n" * 400, encoding="utf-8")
             completed = mock.Mock(
                 returncode=0,
                 stdout=json.dumps(
@@ -801,10 +810,10 @@ class DispatcherTests(unittest.TestCase):
                 branch="main",
                 file_count=len(paths),
                 line_count=20,
-                token_count=80,
-                total_bytes=320,
-                estimated_context_tokens=80,
-                context_usage_percent=8.0,
+                token_count=1000,
+                total_bytes=4000,
+                estimated_context_tokens=1000,
+                context_usage_percent=100.0,
                 independent_task_count=0,
                 has_reference_pattern=False,
                 contains_binary=False,

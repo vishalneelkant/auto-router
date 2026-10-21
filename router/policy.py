@@ -379,6 +379,8 @@ class DeterministicPolicyRouter:
             request.context.independent_task_count < policy.min_independent_tasks
         ):
             return False
+        if request.context.token_count < policy.min_token_threshold:
+            return False
 
         if capability.name == "bulk-reader":
             return (

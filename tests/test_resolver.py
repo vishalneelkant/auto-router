@@ -31,7 +31,7 @@ class ResolverTests(unittest.TestCase):
 
         self.assertEqual(
             [(entry["id"], entry["model"], entry["backend"]) for entry in models],
-            [("claude-code", "sonnet", "claude_code_cli")],
+            [("claude-code", "haiku", "claude_code_cli")],
         )
 
     def test_rejects_unknown_worker_backend(self):

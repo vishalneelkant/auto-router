@@ -32,7 +32,7 @@ class CheckFileSizeClaudeTests(unittest.TestCase):
             Path(__file__).resolve().parent
             / f".check_file_size_claude_{uuid.uuid4().hex}.txt"
         )
-        path.write_text("line\n" * line_count, encoding="utf-8")
+        path.write_text("x='123456789'\n" * line_count, encoding="utf-8")
         self.addCleanup(lambda: path.unlink(missing_ok=True))
         return path
 
@@ -92,7 +92,7 @@ class CheckFileSizeClaudeTests(unittest.TestCase):
             hook_output["permissionDecisionReason"],
         )
         self.assertIn(f"{path}:1-15", hook_output["permissionDecisionReason"])
-        self.assertIn("targeted line reads", hook_output["permissionDecisionReason"])
+        self.assertIn("targeted view", hook_output["permissionDecisionReason"])
         handoff.assert_called_once()
         self.assertEqual(
             handoff.call_args.kwargs["worker_backend"],
@@ -148,22 +148,22 @@ class CheckFileSizeClaudeTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertIsNone(result)
 
-    def test_malformed_event_fails_closed_with_claude_schema(self):
-        exit_code, result = self.run_hook(raw_input="not JSON")
+    def test_malformed_event_allows_read(self):
+        with mock.patch("sys.stderr", new_callable=io.StringIO):
+            exit_code, result = self.run_hook(raw_input="not JSON")
         self.assertEqual(exit_code, 0)
-        self.assertEqual(set(result), {"hookSpecificOutput"})
-        hook_output = result["hookSpecificOutput"]
-        self.assertEqual(
-            set(hook_output),
-            {
-                "hookEventName",
-                "permissionDecision",
-                "permissionDecisionReason",
-            },
-        )
-        self.assertEqual(hook_output["hookEventName"], "PreToolUse")
-        self.assertEqual(hook_output["permissionDecision"], "deny")
-        self.assertIn("could not evaluate", hook_output["permissionDecisionReason"])
+        self.assertIsNone(result)
+
+    def test_hook_failure_allows_read(self):
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+            check_file_size_claude,
+            "read_hook_input",
+            side_effect=RuntimeError("hook failure"),
+        ), mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            exit_code = check_file_size_claude.main()
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(output.getvalue(), "")
 
 
 if __name__ == "__main__":

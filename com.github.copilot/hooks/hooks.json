@@ -1,6 +1,14 @@
 {
   "version": 1,
   "hooks": {
+    "userPromptTransformed": [
+      {
+        "type": "command",
+        "bash": "python3 ${PLUGIN_ROOT}/scripts/selection_hook.py --host copilot",
+        "powershell": "python ${PLUGIN_ROOT}/scripts/selection_hook.py --host copilot",
+        "timeoutSec": 5
+      }
+    ],
     "preToolUse": [
       {
         "type": "command",

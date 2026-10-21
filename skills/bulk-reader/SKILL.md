@@ -75,4 +75,6 @@ The resolver enforces a bounded prompt size because the selected CLI receives th
 
 The command returns a JSON result envelope. A `worker` result contains a validated summary. A `fallback` result means the parent agent must handle the request directly. Worker summaries remain advisory; use them to identify relevant symbols and ranges, then perform targeted `view` reads to verify exact values and behavior.
 
+Automatic full-file read summaries include source line numbers. Cite relevant locations as `path:Lstart-Lend`, then use targeted reads only when the exact code is needed.
+
 Do not use this workflow for sensitive or excluded files, binary files, debugging decisions, security-sensitive changes, or architectural decisions. Do not send the same source file repeatedly unless the follow-up question requires it.

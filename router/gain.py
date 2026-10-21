@@ -8,7 +8,7 @@ import json
 import os
 import sys
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -76,9 +76,11 @@ class PricingCatalog:
     source_file: Path
     unit: str
     baseline_model: str | None = None
+    aliases: dict[str, str] = field(default_factory=dict)
 
     def get(self, model: str | None) -> ModelPricing | None:
-        return self.models.get(model or "")
+        name = model or ""
+        return self.models.get(self.aliases.get(name, name))
 
 
 def metrics_path() -> Path:
@@ -117,11 +119,26 @@ def load_pricing(path: Path) -> PricingCatalog:
         raise ValueError(
             f"Pricing baseline model is not configured: {baseline_model}."
         )
+    raw_aliases = raw.get("aliases") or {}
+    if not isinstance(raw_aliases, dict):
+        raise ValueError("Pricing 'aliases' must be a mapping.")
+    aliases: dict[str, str] = {}
+    for alias, target in raw_aliases.items():
+        if (
+            not isinstance(alias, str)
+            or not alias.strip()
+            or alias in models
+            or not isinstance(target, str)
+            or target not in models
+        ):
+            raise ValueError(f"Pricing alias {alias} must map to a configured model.")
+        aliases[alias] = target
     return PricingCatalog(
         models=models,
         source_file=path,
         unit=str(raw.get("unit") or "credits_per_million_tokens"),
         baseline_model=baseline_model,
+        aliases=aliases,
     )
 
 
@@ -714,6 +731,15 @@ def _build_core_report(
         for record in records
     ] if pricing is not None else []
     priced_records = [item for _, item in credit_records if item is not None]
+    unpriced_models: set[str] = set()
+    if pricing is not None:
+        for record, priced in credit_records:
+            if priced is not None:
+                continue
+            if pricing.get(record.model) is None:
+                unpriced_models.add(record.model or "unknown worker model")
+            if pricing.get(record.parent_model) is None:
+                unpriced_models.add(record.parent_model or "unknown parent model")
     direct_credits = sum(float(item["direct_credits"]) for item in priced_records)
     routed_credits = sum(float(item["routed_credits"]) for item in priced_records)
     credits_saved = direct_credits - routed_credits
@@ -728,6 +754,7 @@ def _build_core_report(
             else None
         ),
         "records_missing_model_pricing": len(records) - len(priced_records),
+        "unpriced_models": sorted(unpriced_models),
         "unit": pricing.unit if pricing is not None else None,
     }
 
@@ -947,6 +974,14 @@ def print_human_report(report: dict[str, Any]) -> None:
         f"Total credits saved: {_format_credits(report['credits']['credits_saved'], signed=True)} "
         f"({_format_percent(report['credits']['savings_percent'])})"
     )
+    missing_pricing = report["credits"].get("records_missing_model_pricing", 0)
+    if missing_pricing:
+        unpriced = ", ".join(report["credits"].get("unpriced_models") or []) or "unknown"
+        print(
+            f"Excluded from credits: {missing_pricing} record(s) without model pricing "
+            f"({unpriced}). Add missing model rates to config/model_pricing.yaml "
+            "or provide --parent-model."
+        )
     print(
         "Tokens processed means worker input plus worker output. Direct credits "
         "estimate the cost if the parent model handled the original input."

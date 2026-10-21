@@ -13,6 +13,7 @@ capabilities:
       line_threshold: 350
       file_threshold: 3
       token_threshold: 7000
+      min_token_threshold: 1000
       timeout_seconds: 120
       output_schema: summary
     worker_profile: bulk-reader

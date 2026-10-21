@@ -94,7 +94,7 @@ class PolicyRoutingTests(unittest.TestCase):
             Risk.LOW,
             file_count=3,
             line_count=42,
-            token_count=120,
+            token_count=1000,
             intent="Summarize these files",
         )
 
@@ -104,6 +104,20 @@ class PolicyRoutingTests(unittest.TestCase):
         self.assertEqual(decision.payload["reason_code"], "bulk_reader_large_context")
         self.assertIn("confidence", decision.payload)
         self.assertIn("explanation", decision.payload)
+
+    def test_keeps_small_multifile_read_on_primary_model(self):
+        request = self._request(
+            Operation.READ,
+            Risk.LOW,
+            file_count=3,
+            line_count=42,
+            token_count=999,
+            intent="Summarize these files",
+        )
+
+        decision = self.router.route(request)
+
+        self.assertEqual(decision.capability.name, "primary-model-fallback")
 
     def test_routes_repetitive_generate_with_references_to_bulk_writer(self):
         request = self._request(

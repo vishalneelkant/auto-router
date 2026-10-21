@@ -131,10 +131,13 @@ def main() -> int:
 
         return deny(format_handoff_reason(handoff))
 
-    except (json.JSONDecodeError, TypeError, ValueError) as exc:
-        return deny(f"Auto-router could not evaluate the Claude Code hook event: {exc}")
-    except Exception as exc:  # pragma: no cover - defensive last resort
-        return deny(f"Auto-router Claude Code hook error: {type(exc).__name__}: {exc}")
+    except Exception as exc:
+        # Never block a read because the router failed; a denied read wastes a turn.
+        print(
+            f"[auto-router: hook error; allowing read: {type(exc).__name__}: {exc}]",
+            file=sys.stderr,
+        )
+        return allow()
 
 
 if __name__ == "__main__":

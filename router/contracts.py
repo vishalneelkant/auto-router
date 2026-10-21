@@ -327,6 +327,7 @@ class CapabilityPolicy:
     timeout_seconds: int
     output_schema: str
     min_independent_tasks: int = 0
+    min_token_threshold: int = 0
     description: str | None = None
 
     @classmethod
@@ -345,7 +346,7 @@ class CapabilityPolicy:
                 "timeout_seconds",
                 "output_schema",
             },
-            {"description", "min_independent_tasks"},
+            {"description", "min_independent_tasks", "min_token_threshold"},
         )
         operations = _parse_string_sequence(payload["operations"], "operations")
         parsed_operations = tuple(
@@ -392,6 +393,10 @@ class CapabilityPolicy:
                 payload.get("min_independent_tasks", 0),
                 "min_independent_tasks",
             ),
+            min_token_threshold=_parse_non_negative_int(
+                payload.get("min_token_threshold", 0),
+                "min_token_threshold",
+            ),
         )
 
     def to_dict(self) -> dict[str, JsonValue]:
@@ -407,6 +412,7 @@ class CapabilityPolicy:
             "timeout_seconds": self.timeout_seconds,
             "output_schema": self.output_schema,
             "min_independent_tasks": self.min_independent_tasks,
+            "min_token_threshold": self.min_token_threshold,
         }
 
 

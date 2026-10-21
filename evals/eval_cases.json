@@ -113,6 +113,162 @@
       "expected_execution_kind": "fallback"
     }
   ],
+  "selection_cases": [
+    {
+      "name": "claude-focused-read",
+      "host": "claude",
+      "prompt": "Summarize the request lifecycle in router/policy.py",
+      "expected_tier": "quick",
+      "expected_profile": "quick-reader",
+      "expected_model": "haiku",
+      "expected_effort": "low"
+    },
+    {
+      "name": "claude-bounded-implementation",
+      "host": "claude",
+      "prompt": "Add a unit test for the compatibility helper",
+      "expected_tier": "standard",
+      "expected_profile": "standard-worker",
+      "expected_model": "sonnet",
+      "expected_effort": "medium"
+    },
+    {
+      "name": "claude-complex-analysis",
+      "host": "claude",
+      "prompt": "Analyze the architecture trade-offs across multiple modules",
+      "expected_tier": "deep",
+      "expected_profile": "deep-investigator",
+      "expected_model": "opus",
+      "expected_effort": "high"
+    },
+    {
+      "name": "copilot-focused-read",
+      "host": "copilot",
+      "prompt": "Find where the router selects the worker backend",
+      "expected_tier": "quick",
+      "expected_profile": "quick-reader",
+      "expected_model": "gpt-5-mini",
+      "expected_effort": null
+    },
+    {
+      "name": "copilot-bounded-implementation",
+      "host": "copilot",
+      "prompt": "Implement a bounded update to the status message",
+      "expected_tier": "standard",
+      "expected_profile": "standard-worker",
+      "expected_model": "gpt-6-luna",
+      "expected_effort": null
+    },
+    {
+      "name": "copilot-complex-analysis",
+      "host": "copilot",
+      "prompt": "Design a comprehensive end-to-end architecture review",
+      "expected_tier": "deep",
+      "expected_profile": "deep-investigator",
+      "expected_model": "claude-sonnet-4.6",
+      "expected_effort": null
+    },
+    {
+      "name": "high-risk-security-review",
+      "host": "claude",
+      "prompt": "Review authentication and authorization behavior for vulnerabilities",
+      "expected_tier": null,
+      "expected_profile": null,
+      "expected_model": null,
+      "expected_effort": null
+    },
+    {
+      "name": "debugging-stays-with-host",
+      "host": "copilot",
+      "prompt": "Debug the failing request flow and inspect its stack trace",
+      "expected_tier": null,
+      "expected_profile": null,
+      "expected_model": null,
+      "expected_effort": null
+    },
+    {
+      "name": "explicit-model-choice-stays-authoritative",
+      "host": "claude",
+      "prompt": "Summarize the route policy and use Haiku",
+      "expected_tier": null,
+      "expected_profile": null,
+      "expected_model": null,
+      "expected_effort": null
+    },
+    {
+      "name": "ambiguous-prompt-stays-with-host",
+      "host": "copilot",
+      "prompt": "What should I do next?",
+      "expected_tier": null,
+      "expected_profile": null,
+      "expected_model": null,
+      "expected_effort": null
+    },
+    {
+      "name": "opt-out-emits-no-guidance",
+      "host": "claude",
+      "prompt": "Summarize the request lifecycle",
+      "enabled": false,
+      "expected_tier": null,
+      "expected_profile": null,
+      "expected_model": null,
+      "expected_effort": null
+    }
+  ],
+  "selection_cost_matrix": {
+    "baseline_model": "claude-opus-4.8",
+    "minimum_savings_percent": 50,
+    "cases": [
+      {
+        "name": "claude-quick-read",
+        "host": "claude",
+        "tier": "quick",
+        "prompt": "Summarize the request lifecycle in router/policy.py",
+        "source_tokens": 10000,
+        "worker_input_tokens": 9500,
+        "worker_output_tokens": 100,
+        "returned_summary_tokens": 150
+      },
+      {
+        "name": "claude-standard-work",
+        "host": "claude",
+        "tier": "standard",
+        "prompt": "Add a unit test for the compatibility helper",
+        "source_tokens": 10000,
+        "worker_input_tokens": 9500,
+        "worker_output_tokens": 100,
+        "returned_summary_tokens": 150
+      },
+      {
+        "name": "copilot-quick-read",
+        "host": "copilot",
+        "tier": "quick",
+        "prompt": "Find where the router selects the worker backend",
+        "source_tokens": 10000,
+        "worker_input_tokens": 9500,
+        "worker_output_tokens": 100,
+        "returned_summary_tokens": 150
+      },
+      {
+        "name": "copilot-deep-analysis",
+        "host": "copilot",
+        "tier": "deep",
+        "prompt": "Design a comprehensive end-to-end architecture review",
+        "source_tokens": 10000,
+        "worker_input_tokens": 9500,
+        "worker_output_tokens": 100,
+        "returned_summary_tokens": 150
+      },
+      {
+        "name": "copilot-standard-rate-coverage",
+        "host": "copilot",
+        "tier": "standard",
+        "prompt": "Implement a bounded update to the status message",
+        "expected_unpriced_model": "gpt-6-luna",
+        "expect_unpriced": true
+      }
+    ]
+  },
   "worker_case": {
     "name": "summary-golden-quality",
     "summary": "The fixture contains three exported classes: Alpha, Beta, and Gamma.",

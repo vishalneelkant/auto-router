@@ -1083,7 +1083,7 @@ class RouterDispatcher:
         try:
             cached = self._cache.lookup(
                 schema_version=SCHEMA_VERSION,
-                capability_version=1,
+                capability_version=2,
                 request_metadata=request_metadata,
                 repository_identity=repository_identity,
                 commit_marker=request.context.branch,
@@ -1218,7 +1218,7 @@ class RouterDispatcher:
             cached_metadata = self._cache.store(
                 parsed,
                 schema_version=SCHEMA_VERSION,
-                capability_version=1,
+                capability_version=2,
                 request_metadata=request_metadata,
                 repository_identity=repository_identity,
                 commit_marker=request.context.branch,
@@ -1367,11 +1367,21 @@ class RouterDispatcher:
         ]
 
         if files:
-            sections.append("Files:")
+            number_lines = decision.result_schema == "summary"
+            sections.append(
+                "Files (each line is prefixed with its 1-based number and '|'):"
+                if number_lines
+                else "Files:"
+            )
             for file_entry in files:
+                content = (
+                    _number_lines(file_entry["content"])
+                    if number_lines
+                    else file_entry["content"]
+                )
                 sections.append(
                     f"<file path={json.dumps(file_entry['path'], ensure_ascii=False)}>\n"
-                    f"{file_entry['content']}\n</file>"
+                    f"{content}\n</file>"
                 )
 
         if reference_lines:
@@ -1743,7 +1753,8 @@ def _worker_output_instruction(schema_name: str, request: RouteRequest) -> str:
         return (
             "Output contract: return only JSON with keys "
             '{"schema_version":1,"kind":"summary","summary":"...","references":["..."]}. '
-            "The summary must be concise, non-empty text. The references array must "
+            "The summary must be concise, non-empty text. Cite source locations as "
+            "path:Lstart-Lend using the supplied line numbers. The references array must "
             "contain only strings from the supplied references."
         )
 
@@ -1756,6 +1767,13 @@ def _worker_output_instruction(schema_name: str, request: RouteRequest) -> str:
         )
 
     raise DispatchConfigurationError(f"Unknown worker schema: {schema_name}")
+
+
+def _number_lines(content: str) -> str:
+    return "\n".join(
+        f"{number}|{line}"
+        for number, line in enumerate(content.splitlines(), start=1)
+    )
 
 
 def _approximate_tokens(text: str) -> int:

@@ -202,6 +202,10 @@ models:
 
         self.assertEqual(report["credits"]["records"], 0)
         self.assertEqual(report["credits"]["records_missing_model_pricing"], 1)
+        self.assertEqual(
+            report["credits"]["unpriced_models"],
+            ["unknown parent model"],
+        )
 
     def test_credit_report_prices_cache_read_tokens(self):
         pricing = router_gain.PricingCatalog(
