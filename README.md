@@ -22,6 +22,8 @@ python -m pip install pyyaml
 
 No `AUTO_ROUTER_API_KEY` or `AUTO_ROUTER_API_URL` is required. Worker access is provided by the authenticated CLI selected for the request.
 
+- Optional: the bundled `code-review-graph` MCP server starts through `scripts/run_graph_server.py` (`.mcp.json` for Claude Code, `.copilot.mcp.json` for Copilot CLI). It reuses a `code-review-graph` already on your `PATH`; otherwise it runs the pinned `code-review-graph==2.3.9` via `uvx` (or `pipx run`). With neither [`uv`](https://docs.astral.sh/uv/) nor an existing install the plugin still works; knowledge-graph routes use their primary-model fallback. Run `code-review-graph build` once in a repository to build its graph.
+
 ## Install
 
 The GitHub repository has **Internal** visibility, so any member of the Teradata GitHub enterprise can install it. Sign in with your Teradata GitHub account before installing.

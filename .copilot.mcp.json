@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "code-review-graph": {
+      "command": "python",
+      "args": ["${PLUGIN_ROOT}/scripts/run_graph_server.py"]
+    }
+  }
+}
