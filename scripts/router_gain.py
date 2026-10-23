@@ -9,6 +9,7 @@ _ROUTER_DIR = Path(__file__).resolve().parent.parent
 if str(_ROUTER_DIR) not in sys.path:
     sys.path.insert(0, str(_ROUTER_DIR))
 
+from router.compat import configure_utf8_stdio  # noqa: E402
 from router.gain import (  # noqa: E402 — path must be set first
     ModelPricing,
     PricingCatalog,
@@ -27,6 +28,7 @@ from router.gain import (  # noqa: E402 — path must be set first
 
 
 def main() -> int:
+    configure_utf8_stdio()
     return run_report(sys.argv[1:])
 
 

@@ -44,7 +44,7 @@ class TokenRecord:
     worker_cache_write_tokens: float = 0
     parent_cache_read_tokens: float = 0
     parent_cache_write_tokens: float = 0
-
+    parent_model_measured: bool = False
     @property
     def primary_context_avoided(self) -> float:
         return max(self.source_tokens - self.returned_summary_tokens, 0)
@@ -441,6 +441,7 @@ def normalize_token_record(
         if parent_model_value is not None and str(parent_model_value).strip()
         else None
     )
+    parent_model_measured = bool(parent_model) or bool(parent_model_override)
     if parent_model_override:
         parent_model = parent_model_override
     elif parent_model is None:
@@ -468,6 +469,7 @@ def normalize_token_record(
         ),
         parent_cache_read_tokens=token_field("parent_cache_read_tokens"),
         parent_cache_write_tokens=token_field("parent_cache_write_tokens"),
+        parent_model_measured=parent_model_measured,
     )
 
 
@@ -845,6 +847,8 @@ def _build_core_report(
                 if pricing and pricing.baseline_model
                 else None
             ),
+            "measured_records": sum(1 for r in records if r.parent_model_measured),
+            "assumed_records": sum(1 for r in records if not r.parent_model_measured),
         },
         "cache": {
             "token_records": len(cached_records),
@@ -938,6 +942,15 @@ def print_human_report(report: dict[str, Any]) -> None:
     baseline_source = report["pricing"].get("baseline_source")
     if baseline_model:
         print(f"Direct baseline: {baseline_model} ({baseline_source})")
+    measured = report["pricing"].get("measured_records", 0)
+    assumed = report["pricing"].get("assumed_records", 0)
+    if measured or assumed:
+        print(f"Parent model: {measured} record(s) measured, {assumed} assumed.")
+        if assumed:
+            print(
+                "Assumed records use the baseline model; set AUTO_ROUTER_PARENT_MODEL "
+                "to improve accuracy."
+            )
     print()
     print("Profile        Records   Tokens processed   Direct credits   Routed credits   Saved credits   Saved %")
     print("------------------------------------------------------------------------------------------------------")

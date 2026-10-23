@@ -4,12 +4,32 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 
 LEGACY_DATA_DIRECTORY_NAME = ".copilot-router"
 DATA_DIRECTORY_NAME = ".auto-router"
+UTF8_TEXT_KWARGS = {"text": True, "encoding": "utf-8", "errors": "replace"}
+
+
+def configure_utf8_stdio() -> None:
+    """Force UTF-8 on the standard streams; Windows defaults to a legacy code page."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
+def utf8_child_environment(base: dict[str, str] | None = None) -> dict[str, str]:
+    """Return an environment that makes child Python processes use UTF-8."""
+    environment = dict(os.environ if base is None else base)
+    environment["PYTHONUTF8"] = "1"
+    environment["PYTHONIOENCODING"] = "utf-8"
+    return environment
+
+
 _MIGRATABLE_STATE_ENTRIES = ("cache", "telemetry.jsonl", "metrics.jsonl")
 
 

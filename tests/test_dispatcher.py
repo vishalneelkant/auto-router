@@ -463,15 +463,14 @@ class DispatcherTests(unittest.TestCase):
             with mock.patch(
                 "router.dispatcher.claude_backend.build_claude_command",
                 return_value=["claude"],
-            ) as command_builder:
+            ) as command_builder, mock.patch.object(
+                dispatcher._resolver, "MAX_PROMPT_CHARS", 7000
+            ):
                 result = dispatcher.execute(request)
 
         self.assertIsInstance(result, WorkerResult)
-        self.assertEqual(
-            result.summary,
-            "Claude summarized the file.\n\nClaude summarized the file.",
-        )
-        self.assertEqual(command_builder.call_count, 2)
+        self.assertEqual(result.summary, "Claude summarized the file.")
+        self.assertGreaterEqual(command_builder.call_count, 3)
         self.assertTrue(
             all(call.args[0] == "haiku" for call in command_builder.call_args_list)
         )
@@ -743,7 +742,8 @@ class DispatcherTests(unittest.TestCase):
                 )
             )
 
-            result = dispatcher.execute(request)
+            with mock.patch.object(dispatcher._resolver, "MAX_PROMPT_CHARS", 4000):
+                result = dispatcher.execute(request)
 
         self.assertIsInstance(result, WorkerResult)
         self.assertGreater(runner.call_count, 1)

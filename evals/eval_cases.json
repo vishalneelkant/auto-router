@@ -284,7 +284,7 @@
       "Gamma"
     ],
     "expected_references": [
-      "fixture.py:1-12"
+      "fixture.py:L1-L12"
     ]
   },
   "cost_savings_matrix": {

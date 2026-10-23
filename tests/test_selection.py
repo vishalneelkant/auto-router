@@ -33,6 +33,46 @@ class ProfileSelectionTests(unittest.TestCase):
                 self.assertIsNotNone(recommendation)
                 self.assertEqual(recommendation.tier, expected_tier)
 
+    def test_matches_human_judgement_on_uat_prompt_matrix(self):
+        matrix = (
+            ("Summarize the route behavior in router/policy.py", "quick"),
+            ("What does dispatcher.py do?", "quick"),
+            ("How is caching implemented here?", "quick"),
+            ("Where is the retry logic defined?", "quick"),
+            ("Explain the request lifecycle", "quick"),
+            ("List the public functions in cache.py", "quick"),
+            ("Find the worker backend in the transformed request", "quick"),
+            ("Add a unit test for the compatibility helper", "standard"),
+            ("Rename the variable foo to bar in utils.py", "standard"),
+            ("Fix the typo in the README", "standard"),
+            ("Bump pyyaml to 6.0.2", "standard"),
+            ("Remove the unused import from selection.py", "standard"),
+            ("Address the review comments on the PR", "standard"),
+            ("Document the new helper function", "standard"),
+            ("Refactor the helper to use a dataclass", "standard"),
+            ("Analyze architecture trade-offs across multiple modules", "deep"),
+            ("Compare approach A vs approach B for the cache layout", "deep"),
+            ("Evaluate the design of the dispatcher", "deep"),
+            ("Review authentication and authorization for vulnerabilities", None),
+            ("Debug the failing request and inspect the stack trace", None),
+            ("Why does the build break on Windows?", None),
+            ("Read the error and tell me what's wrong", None),
+            ("The app crashes on startup, look at it", None),
+            ("What should I do next?", None),
+            ("How should we structure the plugin?", None),
+            ("Summarize the router policy and use Haiku", None),
+            ("Implement this change with model=sonnet", None),
+            ("Deploy the service to production", None),
+            ("Migrate the database schema", None),
+            ("Explain how error handling works in cache.py", "quick"),
+        )
+        mismatches = [
+            (prompt, expected, getattr(recommend_profile(prompt), "tier", None))
+            for prompt, expected in matrix
+            if getattr(recommend_profile(prompt), "tier", None) != expected
+        ]
+        self.assertGreaterEqual(len(matrix) - len(mismatches), 28, mismatches)
+
     def test_keeps_high_risk_debugging_and_uncertain_requests_with_host(self):
         prompts = (
             "Review authentication and authorization for vulnerabilities",
