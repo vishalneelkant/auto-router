@@ -1,5 +1,6 @@
 {
   "name": "auto-router",
-  "version": "0.2.8",
-  "description": "Context-aware routing for Claude Code reads and worker execution"
+  "version": "0.2.9",
+  "description": "Context-aware routing for Claude Code reads and worker execution",
+  "mcpServers": "./.mcp.json"
 }

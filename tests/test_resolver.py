@@ -104,13 +104,14 @@ class ResolverTests(unittest.TestCase):
             resolver.call_model("test-model", "x" * resolver.MAX_PROMPT_CHARS, 100)
 
     def test_splits_large_message_into_questioned_chunks(self):
-        chunks = resolver.split_message(
-            "x" * (resolver.MAX_MESSAGE_CHARS + 1)
-            + "\nQuestion: summarize this"
-        )
+        lines = "\n".join(f"line {index} " + "x" * 60 for index in range(1000))
+        chunks = resolver.split_message(lines + "\nQuestion: summarize this")
 
-        self.assertEqual(len(chunks), 2)
+        self.assertGreater(len(chunks), 1)
         self.assertTrue(all("Question: summarize this" in chunk for chunk in chunks))
+        self.assertTrue(
+            all(resolver.command_length(chunk) <= resolver.MAX_PROMPT_CHARS for chunk in chunks)
+        )
 
     def test_main_records_explicit_token_flow_fields(self):
         with tempfile.TemporaryDirectory() as directory:

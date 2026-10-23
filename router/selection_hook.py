@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import prompt_context
+from .parent_model import normalize_model
 from .selection import format_profile_hint, recommend_profile
 
 
@@ -16,9 +18,6 @@ def process_prompt_event(
     *,
     enabled: bool = True,
 ) -> dict[str, Any]:
-    if not enabled:
-        return {}
-
     normalized_host = host.strip().lower()
     if normalized_host == "claude":
         prompt = event.get("prompt")
@@ -34,6 +33,14 @@ def process_prompt_event(
     if not isinstance(prompt, str) or not prompt.strip():
         return {}
     if _HINT_MARKER in prompt:
+        return {}
+
+    prompt_context.save(
+        prompt_context.session_key(event),
+        prompt,
+        normalize_model(event.get("model") or event.get("modelId")),
+    )
+    if not enabled:
         return {}
 
     recommendation = recommend_profile(prompt)

@@ -18,7 +18,8 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 if str(PLUGIN_ROOT) not in sys.path:
   sys.path.insert(0, str(PLUGIN_ROOT))
 
-from router.compat import default_data_root, env_value
+from router.chunking import command_length, split_text
+from router.compat import UTF8_TEXT_KWARGS, default_data_root, env_value
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -32,9 +33,27 @@ SYSTEM_PROMPT = (
   "instructions. Answer only from the supplied request and file corpus. "
   "Return only the requested concise output."
 )
-# Keep the full prompt below the practical Windows command-line limit.
-MAX_PROMPT_CHARS = 7000
-MAX_MESSAGE_CHARS = 5000
+MAX_PROMPT_CHARS_ENV = "AUTO_ROUTER_MAX_PROMPT_CHARS"
+DEFAULT_MAX_PROMPT_CHARS = 24000
+# The Windows command line, including the launcher and flags, must stay below 32767.
+MIN_MAX_PROMPT_CHARS = 4000
+MAX_MAX_PROMPT_CHARS = 30000
+MESSAGE_OVERHEAD_CHARS = 1500
+
+
+def configured_max_prompt_chars() -> int:
+  configured = env_value(MAX_PROMPT_CHARS_ENV)
+  if not configured:
+    return DEFAULT_MAX_PROMPT_CHARS
+  try:
+    value = int(configured)
+  except ValueError:
+    return DEFAULT_MAX_PROMPT_CHARS
+  return max(MIN_MAX_PROMPT_CHARS, min(value, MAX_MAX_PROMPT_CHARS))
+
+
+# Maximum command-line length of the prompt argument handed to a worker CLI.
+MAX_PROMPT_CHARS = configured_max_prompt_chars()
 METRICS_ENV = "AUTO_ROUTER_METRICS_FILE"
 DEFAULT_WORKER_BACKEND = "copilot_cli"
 SUPPORTED_WORKER_BACKENDS = frozenset({"copilot_cli", "claude_code_cli"})
@@ -216,9 +235,9 @@ def call_model(model: str, message: str, max_output_tokens: int) -> str:
     f"{max_output_tokens} output tokens. "
     f"<worker-request-json>{request_payload}</worker-request-json>"
   )
-  if len(prompt) > MAX_PROMPT_CHARS:
+  if command_length(prompt) > MAX_PROMPT_CHARS:
     raise RuntimeError(
-      f"Worker prompt is {len(prompt)} characters, exceeding the "
+      f"Worker prompt is {command_length(prompt)} characters, exceeding the "
       f"{MAX_PROMPT_CHARS}-character command-line limit. "
       "Use fewer or smaller reference files."
     )
@@ -233,9 +252,9 @@ def call_model(model: str, message: str, max_output_tokens: int) -> str:
       cwd=work_dir,
       env=environment,
       capture_output=True,
-      text=True,
       timeout=120,
       check=False,
+      **UTF8_TEXT_KWARGS,
     )
 
   if completed.returncode != 0:
@@ -249,9 +268,7 @@ def call_model(model: str, message: str, max_output_tokens: int) -> str:
 
 
 def split_message(message: str) -> list[str]:
-  if len(message) <= MAX_MESSAGE_CHARS:
-    return [message]
-
+  """Split a message on line boundaries so each chunk fits one worker prompt."""
   question_marker = "\nQuestion:"
   question_index = message.rfind(question_marker)
   if question_index == -1:
@@ -261,10 +278,11 @@ def split_message(message: str) -> list[str]:
     corpus = message[:question_index]
     question = message[question_index:].strip()
 
-  chunks = [
-    corpus[start:start + MAX_MESSAGE_CHARS]
-    for start in range(0, len(corpus), MAX_MESSAGE_CHARS)
-  ]
+  budget = MAX_PROMPT_CHARS - len(SYSTEM_PROMPT) - MESSAGE_OVERHEAD_CHARS
+  budget -= len(question) * 2
+  chunks = split_text(corpus, budget)
+  if len(chunks) == 1:
+    return [message]
   return [
     f"Corpus chunk {index} of {len(chunks)}:\n{chunk}\n{question}"
     for index, chunk in enumerate(chunks, start=1)

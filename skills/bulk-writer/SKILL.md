@@ -20,10 +20,10 @@ bash ./scripts/bulk_write.sh \
 
 Omit `--worker-backend` to use the default Copilot CLI backend.
 
-On Windows PowerShell, use the native entry point:
+On Windows PowerShell, use the native entry point. The default execution policy blocks `.ps1` files, so start it with a per-invocation bypass:
 
 ```powershell
-.\scripts\bulk_write.ps1 `
+powershell -ExecutionPolicy Bypass -File .\scripts\bulk_write.ps1 `
 	--question "<specification and output requirements>" `
 	--worker-backend claude_code_cli `
 	--paths <reference-file> [<additional-reference-file> ...]

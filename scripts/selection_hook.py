@@ -12,11 +12,13 @@ from typing import Any
 ROUTER_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROUTER_ROOT))
 
+from router.compat import configure_utf8_stdio
 from router.selection import selection_enabled_from_environment
 from router.selection_hook import process_prompt_event
 
 
 def main() -> int:
+    configure_utf8_stdio()
     parser = argparse.ArgumentParser(
         description="Add deterministic native-agent profile guidance to a host prompt."
     )

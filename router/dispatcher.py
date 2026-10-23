@@ -14,7 +14,17 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from .cache import CacheError, RouterCache
-from .compat import env_value
+from .chunking import (
+    MAX_CHUNKS,
+    Chunk,
+    ChunkingError,
+    SourceFile,
+    Span,
+    command_cost,
+    command_length,
+    plan_chunks,
+)
+from .compat import UTF8_TEXT_KWARGS, env_value
 from .context import CollectedContext, ContextCollector, collect_context
 from .contracts import (
     SCHEMA_VERSION,
@@ -31,6 +41,7 @@ from .contracts import (
     WorkerResult,
 )
 from .policy import DeterministicPolicyRouter, PolicyRoutingError
+from .references import normalize_references
 from .registry import CapabilityRegistry
 from .telemetry import (
     record_cache_event,
@@ -51,6 +62,9 @@ except ImportError:  # pragma: no cover - defensive fallback for direct executio
 
 JsonMapping = Mapping[str, Any]
 DEFAULT_WORKER_CONCURRENCY = 8
+PROMPT_SAFETY_MARGIN = 64
+WORKER_CACHE_VERSION = 3
+MAX_QUESTION_CHARS = 1500
 WorkerExecutor = Callable[
     [RouteRequest, RouteDecision, str, int],
     tuple[str, str] | tuple[str, str, Mapping[str, int]],
@@ -105,6 +119,8 @@ def _add_request_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--branch")
     parser.add_argument("--capabilities-path")
     parser.add_argument("--worker-backend")
+    parser.add_argument("--parent-model")
+    parser.add_argument("--parent-model-source")
 
 
 def load_request_payload(
@@ -356,6 +372,10 @@ def _request_from_convenience_mapping(
     worker_backend = _coalesce_text(data.get("worker_backend"))
     if worker_backend is not None:
         payload["worker_backend"] = worker_backend
+    for parent_key in ("parent_model", "parent_model_source"):
+        parent_value = _coalesce_text(data.get(parent_key))
+        if parent_value is not None:
+            payload[parent_key] = parent_value
     if context_usage_percent is not None:
         payload["context_usage_percent"] = context_usage_percent
 
@@ -406,6 +426,10 @@ def _convenience_overrides(namespace: argparse.Namespace) -> dict[str, Any]:
         overrides["branch"] = namespace.branch
     if namespace.worker_backend is not None:
         overrides["worker_backend"] = namespace.worker_backend
+    if namespace.parent_model is not None:
+        overrides["parent_model"] = namespace.parent_model
+    if namespace.parent_model_source is not None:
+        overrides["parent_model_source"] = namespace.parent_model_source
     return overrides
 
 
@@ -418,6 +442,9 @@ def _apply_convenience_overrides(
         payload["paths"] = _normalize_strings(overrides.get("paths"))
     if "worker_backend" in overrides:
         payload["worker_backend"] = overrides["worker_backend"]
+    for parent_key in ("parent_model", "parent_model_source"):
+        if parent_key in overrides:
+            payload[parent_key] = overrides[parent_key]
     references = request.references
     if "references" in overrides:
         references = _normalize_strings(overrides.get("references"))
@@ -765,6 +792,7 @@ class RouterDispatcher:
         fallback_available: bool | None = None,
         embedded_fallback_capability: str | None = None,
         embedded_fallback_trigger: str | None = None,
+        worker_extra: Mapping[str, int] | None = None,
     ) -> None:
         duration_ms = int((_utc_now() - started_at).total_seconds() * 1000)
         record_route_result(
@@ -807,6 +835,7 @@ class RouterDispatcher:
                 worker_input_tokens=worker_input_tokens,
                 worker_output_tokens=worker_output_tokens,
                 returned_summary_tokens=returned_summary_tokens,
+                worker_extra=worker_extra,
             )
 
     def _record_worker_metrics(
@@ -820,6 +849,7 @@ class RouterDispatcher:
         worker_input_tokens: int,
         worker_output_tokens: int,
         returned_summary_tokens: int | None,
+        worker_extra: Mapping[str, int] | None = None,
     ) -> None:
         """Append a metrics.jsonl event so router_gain.py reflects worker routes.
 
@@ -838,12 +868,20 @@ class RouterDispatcher:
         record_metrics = getattr(self._resolver, "record_metrics", None)
         if record_metrics is None:
             return
+        parent_model = _coalesce_text(request.payload.get("parent_model"))
         try:
             record_metrics({
                 "timestamp": _utc_now().isoformat(),
                 "operation": request.operation.value,
                 "profile": decision.capability.worker_profile or decision.capability.name,
                 "model": model,
+                "parent_model": parent_model,
+                "parent_model_source": (
+                    _coalesce_text(request.payload.get("parent_model_source"), "unknown")
+                    if parent_model
+                    else "assumed"
+                ),
+                **(worker_extra or {}),
                 "cache_hit": bool(cache_hit),
                 "estimated_source_tokens": estimated_source_tokens,
                 "worker_input_tokens": worker_input_tokens,
@@ -1083,7 +1121,7 @@ class RouterDispatcher:
         try:
             cached = self._cache.lookup(
                 schema_version=SCHEMA_VERSION,
-                capability_version=2,
+                capability_version=WORKER_CACHE_VERSION,
                 request_metadata=request_metadata,
                 repository_identity=repository_identity,
                 commit_marker=request.context.branch,
@@ -1104,7 +1142,10 @@ class RouterDispatcher:
                 cache_ttl_remaining_seconds=cached.metadata.ttl_remaining_seconds,
                 cache_size_bytes=cached.metadata.size_bytes,
             )
-            result = self._build_worker_result(request, decision, cached.value, model=None, cache_hit=True)
+            cached_model = _coalesce_text(cached.value.get("model"))
+            result = self._build_worker_result(
+                request, decision, cached.value["output"], model=cached_model, cache_hit=True
+            )
             self._record_route_result(
                 request=request,
                 decision=decision,
@@ -1113,6 +1154,7 @@ class RouterDispatcher:
                 success=True,
                 fallback_used=False,
                 cache_hit=True,
+                model=cached_model,
                 estimated_source_tokens=worker_context.routing_context.token_count,
                 worker_input_tokens=0,
                 worker_output_tokens=0,
@@ -1214,11 +1256,15 @@ class RouterDispatcher:
             request_id=request.request_id,
         )
 
+        parsed = self._normalize_summary_references(
+            request, decision, worker_context, parsed
+        )
+
         try:
             cached_metadata = self._cache.store(
-                parsed,
+                {"output": parsed, "model": model_name},
                 schema_version=SCHEMA_VERSION,
-                capability_version=2,
+                capability_version=WORKER_CACHE_VERSION,
                 request_metadata=request_metadata,
                 repository_identity=repository_identity,
                 commit_marker=request.context.branch,
@@ -1259,8 +1305,33 @@ class RouterDispatcher:
             worker_input_tokens=worker_metrics["worker_input_tokens"],
             worker_output_tokens=worker_metrics["worker_output_tokens"],
             returned_summary_tokens=_approximate_tokens(result.summary),
+            worker_extra={
+                key: worker_metrics[key]
+                for key in ("worker_chunks", "worker_reduce_calls")
+                if key in worker_metrics
+            },
         )
         return result
+
+    def _normalize_summary_references(
+        self,
+        request: RouteRequest,
+        decision: RouteDecision,
+        worker_context: CollectedContext,
+        parsed: Mapping[str, Any],
+    ) -> Mapping[str, Any]:
+        if decision.result_schema != "summary":
+            return parsed
+        line_counts = {
+            _display_path(entry["path"], request.context.cwd): len(
+                entry["content"].splitlines()
+            )
+            for entry in self._packaged_files(worker_context)
+        }
+        references = normalize_references(
+            parsed["references"], line_counts, keep=request.references
+        )
+        return {**parsed, "references": references}
 
     def _build_worker_result(
         self,
@@ -1409,95 +1480,255 @@ class RouterDispatcher:
         )
         max_output_tokens = int(profile.get("max_output_tokens", 2000))
         wrapped_prompt = self._wrap_worker_prompt(prompt, max_output_tokens)
-        if len(wrapped_prompt) <= self._resolver.MAX_PROMPT_CHARS:
-            prompts = [wrapped_prompt]
-        elif decision.result_schema == "summary":
-            chunks = self._resolver.split_message(prompt)
-            prompts = [
-                self._wrap_worker_prompt(
-                    (
-                        f"Summarize corpus chunk {index} of {len(chunks)}. "
-                        f"{_worker_output_instruction('summary', request)}\n\n"
-                        f"{chunk}"
-                    ),
-                    max_output_tokens,
-                )
-                for index, chunk in enumerate(chunks, start=1)
-            ]
-            if any(
-                len(chunk_prompt) > self._resolver.MAX_PROMPT_CHARS
-                for chunk_prompt in prompts
-            ):
-                raise DispatchInputError(
-                    "A worker chunk still exceeds the command-line prompt limit."
-                )
-        else:
-            raise DispatchInputError(
-                f"Worker prompt is {len(wrapped_prompt)} characters, exceeding the "
-                f"{self._resolver.MAX_PROMPT_CHARS}-character limit."
-            )
-
         environment = os.environ.copy()
         environment["AUTO_ROUTER_NESTED"] = "1"
-        outputs: list[str] = []
-        references: set[str] = set()
-        selected_model = models[0]["model"]
 
-        if len(prompts) == 1:
+        if command_length(wrapped_prompt) <= self._resolver.MAX_PROMPT_CHARS:
             output, selected_model, worker_metrics = self._execute_worker_prompt(
                 request=request,
                 capability=capability,
                 models=models,
-                prompt=prompts[0],
+                prompt=wrapped_prompt,
                 timeout_seconds=timeout_seconds,
                 environment=environment,
             )
             return output, selected_model, worker_metrics
 
-        with concurrent.futures.ThreadPoolExecutor(
-            max_workers=self._worker_concurrency()
-        ) as executor:
-            futures = [
-                executor.submit(
-                    self._execute_worker_prompt,
-                    request=request,
-                    capability=capability,
-                    models=models,
-                    prompt=chunk_prompt,
-                    timeout_seconds=timeout_seconds,
-                    environment=environment,
-                )
-                for chunk_prompt in prompts
-            ]
-            chunk_results = [future.result() for future in futures]
-
-        total_worker_input_tokens = 0
-        total_worker_output_tokens = 0
-        for output, selected_model, worker_metrics in chunk_results:
-            parsed_chunk = parse_worker_output(
-                output,
-                "summary",
-                self._worker_output_limit(capability),
+        if decision.result_schema != "summary":
+            raise DispatchInputError(
+                f"Worker prompt is {command_length(wrapped_prompt)} characters, "
+                f"exceeding the {self._resolver.MAX_PROMPT_CHARS}-character limit."
             )
-            outputs.append(parsed_chunk["summary"])
-            references.update(parsed_chunk["references"])
-            total_worker_input_tokens += worker_metrics["worker_input_tokens"]
-            total_worker_output_tokens += worker_metrics["worker_output_tokens"]
+        return self._execute_chunked_summary(
+            request=request,
+            capability=capability,
+            models=models,
+            max_output_tokens=max_output_tokens,
+            timeout_seconds=timeout_seconds,
+            environment=environment,
+        )
 
+    def _execute_chunked_summary(
+        self,
+        *,
+        request: RouteRequest,
+        capability: Capability,
+        models: Sequence[Mapping[str, Any]],
+        max_output_tokens: int,
+        timeout_seconds: int,
+        environment: Mapping[str, str],
+    ) -> tuple[str, str, Mapping[str, int]]:
+        """Map self-describing, line-aware chunks to workers, then reduce them."""
+        worker_context = self._collect_worker_context(request)
+        files = self._packaged_files(worker_context)
+        if not files:
+            raise DispatchInputError(
+                "The worker prompt exceeds the command-line limit and has no "
+                "files that can be split."
+            )
+        cwd = request.context.cwd
+        sources = [
+            SourceFile(_display_path(entry["path"], cwd), entry["content"])
+            for entry in files
+        ]
+        line_counts = {
+            source.path: len(source.content.splitlines()) for source in sources
+        }
+        question = _worker_question(request)
+        limit = self._resolver.MAX_PROMPT_CHARS
+
+        worst_header = _chunk_header(question, MAX_CHUNKS, MAX_CHUNKS)
+        fixed_cost = command_length(
+            self._wrap_worker_prompt(worst_header + "\n\n", max_output_tokens)
+        )
+        try:
+            chunks = plan_chunks(sources, budget=limit - fixed_cost - PROMPT_SAFETY_MARGIN)
+        except ChunkingError as exc:
+            raise DispatchInputError(str(exc)) from exc
+
+        prompts = [
+            self._wrap_worker_prompt(
+                f"{_chunk_header(question, chunk.index, chunk.total)}\n\n{chunk.body}",
+                max_output_tokens,
+            )
+            for chunk in chunks
+        ]
+        outcomes = self._run_concurrently(
+            request, prompts, capability, models, timeout_seconds, environment
+        )
+
+        partials: list[_Partial] = []
+        failures: list[tuple[Chunk, BaseException]] = []
+        input_tokens = output_tokens = 0
+        selected_model = models[0]["model"]
+        for chunk, outcome in zip(chunks, outcomes):
+            if isinstance(outcome, BaseException):
+                failures.append((chunk, outcome))
+                continue
+            output, selected_model, worker_metrics = outcome
+            input_tokens += worker_metrics["worker_input_tokens"]
+            output_tokens += worker_metrics["worker_output_tokens"]
+            try:
+                parsed = parse_worker_output(
+                    output, "summary", self._worker_output_limit(capability)
+                )
+            except OutputValidationError as exc:
+                failures.append((chunk, exc))
+                continue
+            partials.append(_Partial(chunk, parsed["summary"], tuple(parsed["references"])))
+
+        if not partials:
+            raise failures[0][1]
+
+        reduce_calls = 0
+        notes: list[str] = []
+        if failures:
+            missing = ", ".join(_describe_spans(chunk.spans) for chunk, _ in failures)
+            notes.append(f"Coverage is incomplete; these ranges were not summarized: {missing}.")
+        summary, extra_references, reduce_metrics = self._reduce_partials(
+            partials,
+            request=request,
+            question=question,
+            capability=capability,
+            models=models,
+            max_output_tokens=max_output_tokens,
+            timeout_seconds=timeout_seconds,
+            environment=environment,
+        )
+        reduce_calls = reduce_metrics["calls"]
+        input_tokens += reduce_metrics["worker_input_tokens"]
+        output_tokens += reduce_metrics["worker_output_tokens"]
+        if reduce_metrics["synthesized"] is False and len(partials) > 1:
+            notes.append("Chunk summaries were merged without a synthesis pass.")
+        if notes:
+            summary = f"{summary}\n\nNote: {' '.join(notes)}"
+
+        references = normalize_references(
+            [*(ref for partial in partials for ref in partial.references), *extra_references],
+            line_counts,
+            keep=request.references,
+        )
         combined = {
             "schema_version": SCHEMA_VERSION,
             "kind": "summary",
-            "summary": "\n\n".join(outputs),
-            "references": sorted(references),
+            "summary": summary,
+            "references": references,
         }
         return (
             _safe_json_dumps(combined),
             selected_model,
             {
-                "worker_input_tokens": total_worker_input_tokens,
-                "worker_output_tokens": total_worker_output_tokens,
+                "worker_input_tokens": input_tokens,
+                "worker_output_tokens": output_tokens,
+                "worker_chunks": len(chunks),
+                "worker_reduce_calls": reduce_calls,
             },
         )
+
+    def _run_concurrently(
+        self,
+        request: RouteRequest,
+        prompts: Sequence[str],
+        capability: Capability,
+        models: Sequence[Mapping[str, Any]],
+        timeout_seconds: int,
+        environment: Mapping[str, str],
+    ) -> list[Any]:
+        """Run prompts in parallel; return each result or the exception it raised."""
+
+        def run(prompt: str) -> Any:
+            try:
+                return self._execute_worker_prompt(
+                    request=request,
+                    capability=capability,
+                    models=models,
+                    prompt=prompt,
+                    timeout_seconds=timeout_seconds,
+                    environment=environment,
+                )
+            except Exception as exc:  # noqa: BLE001 - reported per chunk by the caller
+                return exc
+
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=self._worker_concurrency()
+        ) as executor:
+            return list(executor.map(run, prompts))
+
+    def _reduce_partials(
+        self,
+        partials: Sequence[_Partial],
+        *,
+        request: RouteRequest,
+        question: str,
+        capability: Capability,
+        models: Sequence[Mapping[str, Any]],
+        max_output_tokens: int,
+        timeout_seconds: int,
+        environment: Mapping[str, str],
+    ) -> tuple[str, list[str], dict[str, Any]]:
+        """Merge chunk summaries with a (tree) reduce; fall back to a plain merge."""
+        ordered = sorted(partials, key=lambda partial: partial.chunk.index)
+        metrics: dict[str, Any] = {
+            "calls": 0,
+            "worker_input_tokens": 0,
+            "worker_output_tokens": 0,
+            "synthesized": False,
+        }
+        if len(ordered) == 1:
+            return ordered[0].summary, [], metrics
+
+        fixed_cost = command_length(
+            self._wrap_worker_prompt(_reduce_header(question) + "\n\n", max_output_tokens)
+        )
+        budget = self._resolver.MAX_PROMPT_CHARS - fixed_cost - PROMPT_SAFETY_MARGIN
+        items = [
+            (_describe_spans(partial.chunk.spans), partial.summary) for partial in ordered
+        ]
+        extra_references: list[str] = []
+        try:
+            while True:
+                groups = _pack_items(items, budget)
+                if len(groups) == len(items):
+                    raise DispatchInputError("Chunk summaries are too large to reduce.")
+                to_reduce = [group for group in groups if len(group) > 1]
+                outcomes = self._run_concurrently(
+                    request,
+                    [
+                        self._wrap_worker_prompt(
+                            _reduce_prompt(question, group), max_output_tokens
+                        )
+                        for group in to_reduce
+                    ],
+                    capability,
+                    models,
+                    timeout_seconds,
+                    environment,
+                )
+                merged: dict[int, tuple[str, str]] = {}
+                for group, outcome in zip(to_reduce, outcomes):
+                    if isinstance(outcome, BaseException):
+                        raise outcome
+                    output, _, worker_metrics = outcome
+                    metrics["calls"] += 1
+                    metrics["worker_input_tokens"] += worker_metrics["worker_input_tokens"]
+                    metrics["worker_output_tokens"] += worker_metrics["worker_output_tokens"]
+                    parsed = parse_worker_output(
+                        output, "summary", self._worker_output_limit(capability)
+                    )
+                    extra_references.extend(parsed["references"])
+                    merged[id(group)] = (
+                        "; ".join(label for label, _ in group),
+                        parsed["summary"],
+                    )
+                items = [
+                    merged[id(group)] if len(group) > 1 else group[0] for group in groups
+                ]
+                if len(items) == 1:
+                    metrics["synthesized"] = True
+                    return items[0][1], extra_references, metrics
+        except Exception as exc:  # noqa: BLE001 - a plain merge is the documented fallback
+            print(f"[auto-router: reduce failed, merging plainly: {exc}]", file=sys.stderr)
+            return _merge_plainly(ordered), [], metrics
 
     def _execute_worker_prompt(
         self,
@@ -1535,11 +1766,11 @@ class RouterDispatcher:
                 completed = self._subprocess_runner(
                     command,
                     capture_output=True,
-                    text=True,
                     timeout=timeout_seconds,
                     check=False,
                     cwd=request.context.cwd or None,
                     env=environment,
+                    **UTF8_TEXT_KWARGS,
                 )
             except subprocess.TimeoutExpired:
                 raise
@@ -1778,6 +2009,98 @@ def _number_lines(content: str) -> str:
 
 def _approximate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4) if text else 0
+
+
+@dataclass(frozen=True, slots=True)
+class _Partial:
+    chunk: Chunk
+    summary: str
+    references: tuple[str, ...]
+
+
+_SUMMARY_CONTRACT = (
+    'Output contract: return only JSON with keys {"schema_version":1,"kind":"summary",'
+    '"summary":"...","references":["..."]}. The summary must be concise, non-empty '
+    'text. references must list only "path:Lstart-Lend" citations that use the '
+    "supplied line numbers."
+)
+
+
+def _worker_question(request: RouteRequest) -> str:
+    question = _coalesce_text(
+        request.payload.get("question"), request.intent, "Summarize the supplied files."
+    )
+    return (question or "")[:MAX_QUESTION_CHARS]
+
+
+def _display_path(path: str, cwd: str | None) -> str:
+    if cwd:
+        try:
+            return Path(path).resolve().relative_to(Path(cwd).resolve()).as_posix()
+        except (OSError, ValueError):
+            pass
+    return path
+
+
+def _describe_spans(spans: Sequence[Span]) -> str:
+    return ", ".join(f"{span.path}:L{span.start}-L{span.end}" for span in spans)
+
+
+def _chunk_header(question: str, index: int, total: int) -> str:
+    return (
+        "Summarize one chunk of a larger corpus for the delegated Auto Router worker.\n"
+        f"{_SUMMARY_CONTRACT}\n"
+        f"Question: {question}\n"
+        f"Chunk {index} of {total}. Each <file> block names its path and line range; "
+        "every line is prefixed with its 1-based number and '|'. Describe only the code "
+        "shown here and cite it as path:Lstart-Lend. If nothing here helps answer the "
+        "question, say so in one sentence."
+    )
+
+
+def _reduce_header(question: str) -> str:
+    return (
+        "Merge partial summaries for the delegated Auto Router worker.\n"
+        f"{_SUMMARY_CONTRACT}\n"
+        f"Question: {question}\n"
+        "The partial summaries below describe consecutive parts of the same files; "
+        "each is labelled with the line ranges it covers. Write one concise answer to "
+        "the question: remove duplicates, keep citations accurate, never invent "
+        "locations, and state what is missing when the parts do not answer it."
+    )
+
+
+def _reduce_prompt(question: str, group: Sequence[tuple[str, str]]) -> str:
+    parts = [f"[{label}]\n{text}" for label, text in group]
+    return _reduce_header(question) + "\n\nPartial summaries:\n\n" + "\n\n".join(parts)
+
+
+def _pack_items(
+    items: Sequence[tuple[str, str]], budget: int
+) -> list[list[tuple[str, str]]]:
+    groups: list[list[tuple[str, str]]] = []
+    used = 0
+    for item in items:
+        cost = command_cost(f"[{item[0]}]\n{item[1]}") + command_cost("\n\n")
+        if groups and used + cost <= budget:
+            groups[-1].append(item)
+            used += cost
+        else:
+            groups.append([item])
+            used = cost
+    return groups
+
+
+def _merge_plainly(partials: Sequence[_Partial]) -> str:
+    seen: set[str] = set()
+    paragraphs: list[str] = []
+    for partial in partials:
+        for paragraph in partial.summary.split("\n\n"):
+            key = paragraph.strip()
+            if key and key not in seen:
+                seen.add(key)
+                paragraphs.append(key)
+    return "\n\n".join(paragraphs)
 
 
 def _build_dispatcher_from_namespace(namespace: argparse.Namespace) -> RouterDispatcher:

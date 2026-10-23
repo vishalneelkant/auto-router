@@ -7,7 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import prompt_context
+from .compat import UTF8_TEXT_KWARGS, utf8_child_environment
 from .contracts import SCHEMA_VERSION
+from .parent_model import detect_parent_model
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +19,12 @@ HOOK_EXECUTION_TIMEOUT_SECONDS = 145
 GENERIC_READ_QUESTION = (
     "Return a compact outline: one line per key declaration or section as "
     "'L<start>-L<end> <name>: <purpose>', then any important caveats. "
+    "Omit unremarkable code."
+)
+TASK_READ_QUESTION_TEMPLATE = (
+    "The user's current task: {task}\n"
+    "Answer what is relevant to that task first, citing 'path:L<start>-L<end>'. "
+    "Then add a compact outline of the remaining key declarations. "
     "Omit unremarkable code."
 )
 SUPPORTED_BACKENDS = frozenset({"copilot_cli", "claude_code_cli"})
@@ -32,7 +41,28 @@ class HookHandoff:
     model: str | None
 
 
-def run_read_handoff(event_json: str, *, worker_backend: str) -> HookHandoff:
+def build_read_question(task: str | None) -> str:
+    """Return the worker question, grounded in the user's task when known."""
+    if task and task.strip():
+        return TASK_READ_QUESTION_TEMPLATE.format(task=task.strip())
+    return GENERIC_READ_QUESTION
+
+
+def read_hook_context(event: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
+    """Return (task prompt, parent model, model source) for a read hook event."""
+    entry = prompt_context.load(prompt_context.session_key(event))
+    model, source = detect_parent_model(event)
+    return (entry["prompt"] if entry else None), model, source
+
+
+def run_read_handoff(
+    event_json: str,
+    *,
+    worker_backend: str,
+    question: str | None = None,
+    parent_model: str | None = None,
+    parent_model_source: str | None = None,
+) -> HookHandoff:
     if worker_backend not in SUPPORTED_BACKENDS:
         raise HookHandoffError(f"Unsupported worker backend: {worker_backend}")
 
@@ -43,19 +73,24 @@ def run_read_handoff(event_json: str, *, worker_backend: str) -> HookHandoff:
         "--request-file",
         "-",
         "--question",
-        GENERIC_READ_QUESTION,
+        build_read_question(question),
         "--worker-backend",
         worker_backend,
     ]
+    if parent_model:
+        command.extend(["--parent-model", parent_model])
+        if parent_model_source:
+            command.extend(["--parent-model-source", parent_model_source])
     try:
         completed = subprocess.run(
             command,
             input=event_json,
             capture_output=True,
-            text=True,
             timeout=HOOK_EXECUTION_TIMEOUT_SECONDS,
             check=False,
             cwd=Path.cwd(),
+            env=utf8_child_environment(),
+            **UTF8_TEXT_KWARGS,
         )
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         raise HookHandoffError(f"Router execution failed: {exc}") from exc

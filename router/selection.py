@@ -52,8 +52,13 @@ _PROFILES: dict[str, dict[str, NativeProfile]] = {
 _RISK_OR_DEBUG = re.compile(
     r"\b(?:security|vulnerabilit(?:y|ies)|exploit|credential|secret|"
     r"authentication|authorization|permission|production|deploy(?:ment)?|"
-    r"database migration|data loss|irreversible|debug(?:ging)?|bug|failing|"
-    r"failed|failure|stack trace|incident)\b",
+    r"(?:database|schema|data)\s+migrations?|migrat\w*\s+(?:the\s+)?(?:database|schema|data)|"
+    r"data loss|irreversible|debug(?:ging)?|bugs?|failing|"
+    r"fail(?:s|ed|ure|ures)?|stack trace|traceback|incident|exceptions?|regressions?|"
+    r"break(?:s|ing)?|broke|broken|wrong|crash(?:es|ed|ing)?|"
+    r"errors?(?!\s+(?:handling|messages?)\b)|"
+    r"(?:not|n't)\s+working|doesn't\s+work|does\s+not\s+work|"
+    r"why\s+(?:does|is|did|are|do|isn't|doesn't))\b",
     re.IGNORECASE,
 )
 _EXPLICIT_MODEL = re.compile(
@@ -63,7 +68,7 @@ _EXPLICIT_MODEL = re.compile(
     re.IGNORECASE,
 )
 _AMBIGUOUS = re.compile(
-    r"\b(?:maybe|perhaps|not sure|unsure|what should|should i|"
+    r"\b(?:maybe|perhaps|not sure|unsure|what should|should i|how should|"
     r"help me decide|which (?:model|approach|profile))\b",
     re.IGNORECASE,
 )
@@ -77,13 +82,19 @@ _ANALYSIS_TASK = re.compile(
     r"\b(?:analy[sz]e|evaluate|compare|design|assess|plan)\b",
     re.IGNORECASE,
 )
+_STANDALONE_DEEP_ANALYSIS = re.compile(
+    r"\b(?:evaluate|compare|design|assess)\b",
+    re.IGNORECASE,
+)
+_QUESTION_START = re.compile(r"^\W*(?:what|how|where|which|who|when)\b", re.IGNORECASE)
 _READ_TASK = re.compile(
     r"\b(?:summari[sz]e|explain|describe|find|locate|list|trace|read|review|"
-    r"understand)\b",
+    r"understand|show)\b",
     re.IGNORECASE,
 )
 _IMPLEMENTATION_TASK = re.compile(
-    r"\b(?:implement|add|create|update|change|refactor|modify|write|build|generate)\b",
+    r"\b(?:implement|add|create|update|change|refactor|modify|write|build|generate|"
+    r"fix|rename|bump|upgrade|remove|delete|move|extract|address|apply|document)\b",
     re.IGNORECASE,
 )
 
@@ -131,29 +142,41 @@ def recommend_profile(prompt: str) -> ProfileRecommendation | None:
         return None
 
     deep_task = _DEEP_TASK.search(normalized_prompt)
-    if deep_task and (
-        _READ_TASK.search(normalized_prompt)
-        or _IMPLEMENTATION_TASK.search(normalized_prompt)
-        or _ANALYSIS_TASK.search(normalized_prompt)
-    ):
+    if (
+        deep_task
+        and (
+            _READ_TASK.search(normalized_prompt)
+            or _IMPLEMENTATION_TASK.search(normalized_prompt)
+            or _ANALYSIS_TASK.search(normalized_prompt)
+        )
+    ) or _STANDALONE_DEEP_ANALYSIS.search(normalized_prompt):
         return ProfileRecommendation(
             "deep",
             "deep-investigator",
             "the request explicitly signals substantial analysis or broad scope",
         )
 
-    if _READ_TASK.search(normalized_prompt):
-        return ProfileRecommendation(
-            "quick",
-            "quick-reader",
-            "the request is a focused read-only lookup or summary",
-        )
+    read_start = 0 if _QUESTION_START.search(normalized_prompt) else None
+    read_match = _READ_TASK.search(normalized_prompt)
+    if read_start is None and read_match:
+        read_start = read_match.start()
+    implementation_match = _IMPLEMENTATION_TASK.search(normalized_prompt)
 
-    if _IMPLEMENTATION_TASK.search(normalized_prompt):
+    # The leading verb states the task; a later verb is usually only context.
+    if implementation_match and (
+        read_start is None or implementation_match.start() < read_start
+    ):
         return ProfileRecommendation(
             "standard",
             "standard-worker",
             "the request is a bounded implementation task",
+        )
+
+    if read_start is not None:
+        return ProfileRecommendation(
+            "quick",
+            "quick-reader",
+            "the request is a focused read-only lookup or summary",
         )
     return None
 

@@ -27,12 +27,13 @@ from typing import Any
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN_ROOT))
 
-from router.compat import env_value
+from router.compat import configure_utf8_stdio, env_value
 from router.context import ContextCollector
 from router.contracts import Operation, Risk, RouteRequest
 from router.hook_handoff import (
     HookHandoffError,
     format_handoff_reason,
+    read_hook_context,
     run_read_handoff,
 )
 from router.policy import DeterministicPolicyRouter
@@ -223,6 +224,7 @@ def deny(reason: str) -> int:
 
 
 def main() -> int:
+    configure_utf8_stdio()
     try:
         if env_value("AUTO_ROUTER_NESTED") == "1":
             return allow()
@@ -284,9 +286,13 @@ def main() -> int:
             return allow()
 
         try:
+            task, parent_model, parent_source = read_hook_context(event)
             handoff = run_read_handoff(
                 json.dumps(event),
                 worker_backend="copilot_cli",
+                question=task,
+                parent_model=parent_model,
+                parent_model_source=parent_source,
             )
         except HookHandoffError as exc:
             print(

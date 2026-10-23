@@ -16,10 +16,10 @@ bash ./scripts/bulk_read.sh \
 
 Omit `--worker-backend` to use the default Copilot CLI backend.
 
-On Windows PowerShell, use the native entry point:
+On Windows PowerShell, use the native entry point. The default execution policy blocks `.ps1` files, so start it with a per-invocation bypass:
 
 ```powershell
-.\scripts\bulk_read.ps1 `
+powershell -ExecutionPolicy Bypass -File .\scripts\bulk_read.ps1 `
 	--question "<question>" `
 	--worker-backend claude_code_cli `
 	--paths <file1> [<file2> ...]

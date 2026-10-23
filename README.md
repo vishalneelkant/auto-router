@@ -22,6 +22,8 @@ python -m pip install pyyaml
 
 No `AUTO_ROUTER_API_KEY` or `AUTO_ROUTER_API_URL` is required. Worker access is provided by the authenticated CLI selected for the request.
 
+- Optional: the bundled `code-review-graph` MCP server starts through `scripts/run_graph_server.py` (`.mcp.json` for Claude Code, `.copilot.mcp.json` for Copilot CLI). It reuses a `code-review-graph` already on your `PATH`; otherwise it runs the pinned `code-review-graph==2.3.9` via `uvx` (or `pipx run`). With neither [`uv`](https://docs.astral.sh/uv/) nor an existing install the plugin still works; knowledge-graph routes use their primary-model fallback. Run `code-review-graph build` once in a repository to build its graph.
+
 ## Install
 
 The GitHub repository has **Internal** visibility, so any member of the Teradata GitHub enterprise can install it. Sign in with your Teradata GitHub account before installing.
@@ -269,7 +271,19 @@ Windows PowerShell:
 
 The script creates a routed request. If eligible, the dispatcher selects the `bulk-reader` logical profile, checks the cache, invokes the selected worker CLI, validates the summary schema, and emits a `worker` result. Pass `--worker-backend claude_code_cli` to either wrapper to use Claude Code; the default remains `copilot_cli`.
 
-The router keeps each worker prompt below the practical command-line limit. Large summary requests are split into independently validated chunks and combined; generation requests that cannot be packaged safely return a typed fallback instead of silently truncating references.
+The router keeps each worker prompt below the practical command-line limit (`AUTO_ROUTER_MAX_PROMPT_CHARS`, default 24000, clamped to 4000-30000). Large summary requests are split into line-aware chunks that each carry the question, file path, and line range; the chunk summaries are then merged by one worker reduce pass (with a deterministic merge if that pass fails). Generation requests that cannot be packaged safely return a typed fallback instead of silently truncating references.
+
+### Windows PowerShell execution policy
+
+The default Windows policy blocks unsigned `.ps1` scripts. Run the wrappers with a per-invocation bypass:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\bulk_read.ps1 `
+  --question "Explain the request flow" `
+  --paths src/service.py src/client.py
+```
+
+Alternatives: `Set-ExecutionPolicy -Scope Process Bypass` (current shell only) or `Unblock-File .\scripts\*.ps1` for downloaded copies. The automatic hooks call `python` directly and are not affected.
 
 Large summary chunks are executed with bounded concurrency (four worker
 processes by default) to avoid serial Copilot CLI startup latency. Override
@@ -309,6 +323,14 @@ python .\scripts\migrate_state.py
 The migration copies the legacy cache, telemetry, and metrics files without overwriting existing files or deleting the old directory. New default writes use `%USERPROFILE%\.auto-router`. Existing `COPILOT_ROUTER_*` settings remain readable as deprecated fallbacks; matching `AUTO_ROUTER_*` settings take precedence.
 
 Relevant settings include `AUTO_ROUTER_CACHE_DIR`, `AUTO_ROUTER_CACHE_DISABLED`, `AUTO_ROUTER_CACHE_BYPASS`, `AUTO_ROUTER_CACHE_TTL_SECONDS`, and `AUTO_ROUTER_CACHE_MAX_BYTES`.
+
+### Prompt context
+
+So that read summaries answer your actual task, the prompt hook stores your latest prompt locally in `%USERPROFILE%\.auto-router\state\prompt\`. Entries are keyed by a SHA-256 hash of the session or working directory, truncated to 2000 characters, scrubbed of secret-like tokens, and ignored after 10 minutes. The text is only used as the question for read workers. Disable it with `AUTO_ROUTER_PROMPT_CONTEXT_ENABLED=false`; tune with `AUTO_ROUTER_PROMPT_CONTEXT_TTL_SECONDS` and `AUTO_ROUTER_PROMPT_CONTEXT_MAX_CHARS`. Task-specific questions are part of the cache key, so they lower the cache hit rate.
+
+### Parent model and savings
+
+The savings report prices the direct baseline against your actual main model. Detection order: `AUTO_ROUTER_PARENT_MODEL`, a `model` field in the hook event, the Claude transcript, `~/.copilot/config.json`, then the prompt hook. When none identifies the model, the configured baseline is used and the report labels those records as assumed.
 
 ## Telemetry
 
