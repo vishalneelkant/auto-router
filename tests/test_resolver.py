@@ -99,6 +99,13 @@ class ResolverTests(unittest.TestCase):
                 "Ready — environment summary\nProvide the operation to perform."
             )
 
+    def test_rejects_echoed_worker_instructions_as_output(self):
+        with self.assertRaisesRegex(RuntimeError, "echoed Auto Router worker instructions"):
+            resolver.validate_worker_output(
+                "You are a stateless worker model for Auto Router. "
+                "Do not inspect the environment or call tools."
+            )
+
     def test_rejects_oversized_prompt_before_subprocess(self):
         with self.assertRaisesRegex(RuntimeError, "exceeding"):
             resolver.call_model("test-model", "x" * resolver.MAX_PROMPT_CHARS, 100)

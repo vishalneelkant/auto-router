@@ -220,6 +220,11 @@ def validate_worker_output(output: str) -> str:
       "Copilot CLI returned startup text instead of processing the worker "
       "request."
     )
+  if "you are a stateless worker model for auto router." in normalized:
+    raise RuntimeError(
+      "Copilot CLI echoed Auto Router worker instructions instead of "
+      "processing the worker request."
+    )
 
   return result
 
