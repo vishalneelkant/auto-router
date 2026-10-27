@@ -24,7 +24,7 @@ from .chunking import (
     command_length,
     plan_chunks,
 )
-from .compat import UTF8_TEXT_KWARGS, env_value
+from .compat import COPILOT_READ_TOOL_NAMES, UTF8_TEXT_KWARGS, env_value
 from .context import CollectedContext, ContextCollector, collect_context
 from .contracts import (
     SCHEMA_VERSION,
@@ -221,9 +221,10 @@ def _request_from_mapping(
 def _pre_tool_event_to_request_mapping(
     payload: Mapping[str, Any],
 ) -> dict[str, Any]:
-    if payload.get("toolName") != "view":
+    if payload.get("toolName") not in COPILOT_READ_TOOL_NAMES:
         raise DispatchInputError(
-            "Only preToolUse events for the 'view' tool can be routed."
+            "Only preToolUse events for file-read tools "
+            f"({', '.join(sorted(COPILOT_READ_TOOL_NAMES))}) can be routed."
         )
 
     tool_args = payload.get("toolArgs")

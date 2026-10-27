@@ -27,7 +27,7 @@ from typing import Any
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN_ROOT))
 
-from router.compat import configure_utf8_stdio, env_value
+from router.compat import COPILOT_READ_TOOL_NAMES, configure_utf8_stdio, env_value
 from router.context import ContextCollector
 from router.contracts import Operation, Risk, RouteRequest
 from router.hook_handoff import (
@@ -233,8 +233,9 @@ def main() -> int:
 
         tool_name = event.get("toolName")
 
-        # The MVP only guards Copilot's view tool.
-        if tool_name != "view":
+        # Only file-read tools are guarded: Copilot CLI `view` and the
+        # `read_file` names used by VS Code Copilot.
+        if tool_name not in COPILOT_READ_TOOL_NAMES:
             return allow()
 
         tool_args = parse_tool_args(event.get("toolArgs"))

@@ -14,7 +14,7 @@
         "type": "command",
         "bash": "python3 ${PLUGIN_ROOT}/scripts/check_file_size.py",
         "powershell": "python ${PLUGIN_ROOT}/scripts/check_file_size.py",
-        "matcher": "^view$",
+        "matcher": "^(view|read_file|readFile)$",
         "env": {
           "AUTO_ROUTER_PLUGIN_ROOT": "${PLUGIN_ROOT}"
         },

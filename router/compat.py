@@ -11,6 +11,7 @@ from pathlib import Path
 
 LEGACY_DATA_DIRECTORY_NAME = ".copilot-router"
 DATA_DIRECTORY_NAME = ".auto-router"
+COPILOT_READ_TOOL_NAMES = frozenset({"view", "read_file", "readFile"})
 UTF8_TEXT_KWARGS = {"text": True, "encoding": "utf-8", "errors": "replace"}
 
 

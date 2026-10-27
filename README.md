@@ -63,6 +63,10 @@ copilot plugin uninstall copilot-router
 if exist "%USERPROFILE%\.copilot\installed-plugins\_direct\Vishal-Neelkanth_teradata--vpt-viewpoint-e2e--copilot-router" rmdir /s /q "%USERPROFILE%\.copilot\installed-plugins\_direct\Vishal-Neelkanth_teradata--vpt-viewpoint-e2e--copilot-router"
 ```
 
+### VS Code Copilot (experimental, unverified)
+
+VS Code's Copilot harness shares the Copilot CLI hook format and discovers plugins installed by the CLI. The read hook also accepts the `read_file` and `readFile` tool names, with `filePath`, `startLine` and `endLine` arguments. This has been tested with fixtures only, not in a live VS Code session. Worker summaries still run through the authenticated `copilot` CLI; without it the hook logs the failure and allows the original read, so nothing is blocked. The older VS Code Local harness uses different payloads and is not supported. Hooks are a Preview feature in VS Code.
+
 ### Claude Code: persistent user install
 
 This repository is also a Claude Code marketplace (.claude-plugin/marketplace.json), so installation takes two commands:

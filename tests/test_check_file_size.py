@@ -97,6 +97,43 @@ class CheckFileSizeTests(unittest.TestCase):
         finally:
             Path(path).unlink()
 
+    def test_routes_vscode_read_file_tool_with_file_path(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as file:
+            file.write("x='123456789'\n" * 351)
+            path = file.name
+
+        try:
+            for tool_name in ("read_file", "readFile"):
+                with self.subTest(tool_name=tool_name), mock.patch.object(
+                    check_file_size,
+                    "run_read_handoff",
+                    return_value=HookHandoff(
+                        summary="Handler outline.", references=(), model=None
+                    ),
+                ):
+                    _, result = self.run_hook(
+                        {"toolName": tool_name, "toolArgs": {"filePath": path}}
+                    )
+                self.assertEqual(result["permissionDecision"], "deny")
+        finally:
+            Path(path).unlink()
+
+    def test_allows_vscode_read_file_with_line_range(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as file:
+            file.write("x='123456789'\n" * 351)
+            path = file.name
+
+        try:
+            _, result = self.run_hook(
+                {
+                    "toolName": "read_file",
+                    "toolArgs": {"filePath": path, "startLine": 1, "endLine": 50},
+                }
+            )
+            self.assertEqual(result["permissionDecision"], "allow")
+        finally:
+            Path(path).unlink()
+
     def test_allows_targeted_large_file_read(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
             file.write("x='123456789'\n" * 351)

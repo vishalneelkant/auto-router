@@ -536,6 +536,58 @@ class DispatcherTests(unittest.TestCase):
         self.assertEqual(route["execution_kind"], "worker")
         self.assertEqual(route["capability"]["name"], "bulk-reader")
 
+    def test_cli_routes_vscode_read_file_event_to_bulk_reader(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "large.py"
+            source.write_text("x='1234567'\n" * 351, encoding="utf-8")
+            for tool_name in ("read_file", "readFile"):
+                with self.subTest(tool_name=tool_name):
+                    completed = subprocess.run(
+                        [
+                            sys.executable,
+                            str(ROUTER_DIR / "router" / "cli.py"),
+                            "route",
+                            "--request-file",
+                            "-",
+                            "--question",
+                            "Explain the request flow in this file.",
+                        ],
+                        input=json.dumps(
+                            {
+                                "toolName": tool_name,
+                                "toolArgs": {"filePath": str(source)},
+                            }
+                        ),
+                        text=True,
+                        capture_output=True,
+                        cwd=root,
+                        check=False,
+                    )
+                    self.assertEqual(completed.returncode, 0, completed.stderr)
+                    route = json.loads(completed.stdout)
+                    self.assertEqual(route["capability"]["name"], "bulk-reader")
+
+    def test_cli_rejects_unsupported_pre_tool_event(self):
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(ROUTER_DIR / "router" / "cli.py"),
+                "route",
+                "--request-file",
+                "-",
+                "--question",
+                "Explain.",
+            ],
+            input=json.dumps({"toolName": "edit", "toolArgs": {"filePath": "a.py"}}),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("can be routed", completed.stderr + completed.stdout)
+
     def test_cli_route_and_execute_from_request_file(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
