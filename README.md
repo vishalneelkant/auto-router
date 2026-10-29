@@ -1,15 +1,49 @@
-﻿# Auto Router
+# Auto Router
 
-Auto Router is a context-aware plugin for GitHub Copilot CLI and Claude Code CLI. It makes deterministic routing decisions from task risk, operation, file size, estimated context use, references, and independent task count. It can delegate bounded work to the host's authenticated CLI backend or return structured actions for the parent agent.
+Auto Router is a context-aware plugin for GitHub Copilot CLI and Claude Code CLI.
+It makes deterministic routing decisions from task risk, operation, file size,
+estimated context use, references, and independent task count. Native agent
+guidance stays within the host; the bulk-reader and bulk-writer skills
+intentionally run authenticated CLI workers. The parent retains judgment,
+review, application, and verification.
+
+## Release highlights
 
 **Release 0.3.0** adds opt-in bulk-writer recommendations for both hosts, validated
 multi-file candidate batches, and writer lifecycle reporting with evidence-gated
 savings. Automatic writer recommendations remain disabled by default; generated
 files still require parent review, application, and verification.
 
+| Feature | Current behavior |
+| --- | --- |
+| Native agent guidance | Conservative quick/standard/deep recommendations; enabled by default |
+| Automatic full-file read handoff | Calls a worker only when eligible; suppresses the original read only after a validated summary succeeds |
+| Bulk-writer | Reference-grounded generation of candidates only; recommendations require explicit opt-in |
+| Candidate batches | Exact target matching, path validation, and independent input/output budgets |
+| Graph and parallel routes | Structured actions for the parent, not automatic nested execution |
+| Gain reporting | Separates reader compression from writer generation; no established equal-quality end-to-end writer savings |
+
+## Host support
+
+| Host surface | Status and requirements |
+| --- | --- |
+| GitHub Copilot CLI | Released target; requires authenticated `copilot`, Python, and PyYAML |
+| Claude Code CLI | Released target; requires authenticated `claude`, Python, and PyYAML |
+| Claude Desktop, local Code | Platform can load plugin hooks/agents/MCP; standalone worker CLI, Python/PATH, and authentication are still required. Real Desktop GUI end-to-end operation is not certified |
+| Claude Desktop, Chat | Ignores plugin hooks, native agents, and plugin-bundled local command MCP. A separate local `.mcpb` writer extension is proposed, not shipped |
+| VS Code, current Copilot harness | Officially supports agent plugins and CLI-installed plugin discovery. This plugin's read aliases are experimental; real GUI execution is unvalidated, portable root `mcp.json` is missing, and unquoted hook paths fail with spaces |
+| VS Code, older Local harness | Different payload contracts; not supported by the current adapters |
+| Cowork, remote, cloud, WSL, containers | Conditional/unvalidated; local installation and authentication do not establish support in another execution environment |
+
+The configured MCP integration exposes the graph server, not writer tools.
+There is no released writer artifact store, approval/receipt core, Desktop
+extension, or artifact-by-reference application API. See the
+[proposed Desktop/VS Code staged-writer architecture](docs/architecture/desktop-vscode-staged-writer.md)
+for future work, not available commands.
+
 ## Requirements
 
-- GitHub Copilot CLI 1.0.83 or later and/or Claude Code CLI
+- A current GitHub Copilot CLI and/or Claude Code CLI with plugin support
 - Authenticate the CLI used by your host:
 
 ```text
@@ -19,7 +53,7 @@ copilot login
 For Claude Code, run `claude auth login` and complete its authentication.
 
 - Python 3.10 or later
-- PyYAML for `workers/resolver.py`:
+- PyYAML for the routing registry and worker profile configuration:
 
 ```powershell
 python -m pip install pyyaml
@@ -27,21 +61,25 @@ python -m pip install pyyaml
 
 No `AUTO_ROUTER_API_KEY` or `AUTO_ROUTER_API_URL` is required. Worker access is provided by the authenticated CLI selected for the request.
 
-Claude Desktop's **local Code tab** supports the plugin's hooks and agents, but
-CLI-backed workers still require the standalone `claude` command, Python, and
-working CLI authentication in the Desktop environment. Desktop Chat can load
-skills but does not run the routing hooks or agents. Cowork compatibility has not
-been validated end-to-end. See the [official platform support matrix](https://claude.com/docs/plugins/platform-support.md).
+GUI sign-in alone does not establish standalone CLI authentication. See the
+[official Claude platform support matrix](https://claude.com/docs/plugins/platform-support.md)
+for host-level capabilities; the support table above describes this plugin's
+validation limits.
 
 - Optional: the bundled `code-review-graph` MCP server starts through `scripts/run_graph_server.py` (`.mcp.json` for Claude Code, `.copilot.mcp.json` for Copilot CLI). It reuses a `code-review-graph` already on your `PATH`; otherwise it runs the pinned `code-review-graph==2.3.9` via `uvx` (or `pipx run`). With neither [`uv`](https://docs.astral.sh/uv/) nor an existing install the plugin still works; knowledge-graph routes use their primary-model fallback. Run `code-review-graph build` once in a repository to build its graph.
 
 ## Install
 
-The GitHub repository has **Internal** visibility, so any member of the Teradata GitHub enterprise can install it. Sign in with your Teradata GitHub account before installing.
+Installation requires explicit repository read access and appropriate GitHub
+authentication, including organization SSO authorization where required.
+Enterprise membership alone does not grant access.
 
 ### GitHub Copilot CLI
 
-The installer clones this internal GitHub repository through Git, so every user needs GitHub CLI (`gh`), Copilot CLI, and their Teradata GitHub account. If your organization uses SSO, authorize the account as well. Run these commands in a normal PowerShell window as the same Windows user who runs Copilot; do not switch to an elevated Administrator window.
+The installer clones the repository through Git. Use Git, GitHub CLI (`gh`),
+Copilot CLI, and a GitHub account with repository read access. Run these commands
+in a normal PowerShell window as the same Windows user who runs Copilot; do not
+switch to an elevated Administrator window.
 
 ```powershell
 gh auth login
@@ -55,28 +93,29 @@ copilot plugin list
 
 `git ls-remote` must succeed before installation; if it fails, resolve GitHub authentication or repository access first. `gh auth setup-git` configures Git to use the GitHub CLI login for the installer's non-interactive clone. The repository itself is the plugin, so do not add a `:subdirectory` suffix. Verify that `auto-router` appears in `copilot plugin list`, then start a new Copilot CLI session.
 
-If installation reports `Cannot prompt because user interactivity has been disabled`, run `gh auth login` and `gh auth setup-git` as the same Windows user, then confirm `git ls-remote` succeeds. If it reports `Access is denied (os error 5)`, first check `copilot plugin list`; the plugin may already have installed despite the error. If it is listed, restart Copilot CLI rather than reinstalling. If it is not listed, close Copilot CLI and remove only the failed checkout before retrying:
+If installation reports `Cannot prompt because user interactivity has been
+disabled`, run `gh auth login` and `gh auth setup-git` as the same Windows user,
+then confirm `git ls-remote` succeeds. For `Access is denied (os error 5)`, check
+`copilot plugin list` first: installation may have succeeded. Restart the host
+if listed; otherwise close it and investigate the reported folder permissions
+with your administrator. Do not routinely delete caches or run as Administrator.
+
+When migrating from the former `copilot-router` plugin embedded in
+`vpt-viewpoint-e2e`, uninstall it first to avoid duplicate hooks:
 
 ```powershell
-$checkout = Join-Path $env:LOCALAPPDATA 'copilot\marketplaces\Vishal-Neelkanth_teradata--auto-router'
-if (Test-Path -LiteralPath $checkout) {
-    Remove-Item -LiteralPath $checkout -Recurse -Force
-}
-copilot plugin install Vishal-Neelkanth_teradata/auto-router
-```
-
-If removing that checkout is also denied, contact your IT administrator to check permissions on that exact folder; do not run the installer as Administrator or delete the whole Copilot data directory.
-
-When migrating from the former `copilot-router` plugin embedded in `vpt-viewpoint-e2e`, uninstall it first. In Windows Command Prompt, remove the old cached checkout if it remains:
-
-```cmd
 copilot plugin uninstall copilot-router
-if exist "%USERPROFILE%\.copilot\installed-plugins\_direct\Vishal-Neelkanth_teradata--vpt-viewpoint-e2e--copilot-router" rmdir /s /q "%USERPROFILE%\.copilot\installed-plugins\_direct\Vishal-Neelkanth_teradata--vpt-viewpoint-e2e--copilot-router"
 ```
 
 ### VS Code Copilot (experimental, unverified)
 
-VS Code's Copilot harness shares the Copilot CLI hook format and discovers plugins installed by the CLI. The read hook also accepts the `read_file` and `readFile` tool names, with `filePath`, `startLine` and `endLine` arguments. This has been tested with fixtures only, not in a live VS Code session. Worker summaries still run through the authenticated `copilot` CLI; without it the hook logs the failure and allows the original read, so nothing is blocked. The older VS Code Local harness uses different payloads and is not supported. Hooks are a Preview feature in VS Code.
+VS Code's current Copilot harness supports agent plugins and discovers plugins
+installed by Copilot CLI. The read adapter accepts `read_file` and `readFile`
+with `filePath`, `startLine`, and `endLine`; this compatibility has fixture
+coverage only, not live GUI validation. Worker failure allows the original read.
+Discovery does not certify activation or MCP connectivity. The missing portable
+root `mcp.json` and unquoted hook paths are current packaging gaps; installing
+under a path without spaces does not by itself establish full support.
 
 ### Claude Code: persistent user install
 
@@ -104,55 +143,78 @@ claude --plugin-dir $plugin
 
 The Claude Code hook invokes `python3`; on Windows, make sure `python3 --version` works and that PyYAML is installed for that interpreter.
 
+## Update
+
+Installed copies do not automatically follow working-tree edits. After a
+reviewed release is available, update the installed source and restart the host:
+
+```powershell
+copilot plugin update auto-router
+claude plugin update auto-router@auto-router-marketplace --scope user
+```
+
+Use the command for your installed host/source. Do not patch installed cache
+files as the source of truth.
+
+## Quick Start
+
+1. Install for your CLI host, authenticate its worker CLI, and restart the host.
+2. Open the **target repository**, not the plugin checkout, for normal work.
+3. Ask a focused question. Native guidance may recommend an agent; eligible
+   full-file reads can automatically return a worker summary. Bounded reads stay
+   normal, and a failed worker allows the original read.
+4. For predictable generation, explicitly invoke bulk-writer with real
+   references and targets (see [Delegated Writes](#delegated-writes)). Review,
+   apply, and validate candidates yourself; no worker writes source files.
+5. Inspect `router_gain.py` from the plugin checkout for observed usage and
+   estimates, not a guarantee of savings.
+
+Automatic writer recommendations are optional and off by default. Manual
+wrapper calls do not require enabling them, but still must pass eligibility
+checks.
+
 ## Plugin Layout
 
 ```text
 .
-â”œâ”€â”€ plugin.json
-â”œâ”€â”€ .claude-plugin/plugin.json
-â”œâ”€â”€ skills/
-â”‚   â”œâ”€â”€ bulk-reader/SKILL.md
-â”‚   â””â”€â”€ bulk-writer/SKILL.md
-â”œâ”€â”€ com.github.copilot/hooks/hooks.json
-â”œâ”€â”€ hooks/hooks.json
-â”œâ”€â”€ config/
-â”‚   â”œâ”€â”€ capabilities.yaml
-â”‚   â””â”€â”€ model_pricing.yaml
-â”œâ”€â”€ router/
-â”‚   â”œâ”€â”€ contracts.py
-â”‚   â”œâ”€â”€ registry.py
-â”‚   â”œâ”€â”€ context.py
-â”‚   â”œâ”€â”€ policy.py
-â”‚   â”œâ”€â”€ dispatcher.py
-â”‚   â”œâ”€â”€ validation.py
-â”‚   â”œâ”€â”€ cache.py
-â”‚   â”œâ”€â”€ telemetry.py
-â”‚   â”œâ”€â”€ classifier.py
-â”‚   â””â”€â”€ cli.py
-â”œâ”€â”€ scripts/
-â”‚   â”œâ”€â”€ bulk_read.sh
-â”‚   â”œâ”€â”€ bulk_write.sh
-â”‚   â”œâ”€â”€ bulk_read.ps1
-â”‚   â”œâ”€â”€ bulk_write.ps1
-â”‚   â”œâ”€â”€ check_file_size.py
-â”‚   â””â”€â”€ check_file_size_claude.py
-â”œâ”€â”€ workers/
-â”‚   â”œâ”€â”€ profiles.yaml
-â”‚   â”œâ”€â”€ resolver.py
-â”‚   â””â”€â”€ claude_backend.py
-â””â”€â”€ tests/
+|-- plugin.json
+|-- .claude-plugin/plugin.json
+|-- agents/                         # Claude native profiles
+|-- com.github.copilot/             # Copilot hooks and native profiles
+|-- hooks/hooks.json                # Claude hooks
+|-- skills/
+|   |-- bulk-reader/SKILL.md
+|   `-- bulk-writer/SKILL.md
+|-- config/
+|   |-- capabilities.yaml
+|   `-- model_pricing.yaml
+|-- router/                         # Policy, dispatch, validation, reporting
+|-- scripts/                        # Wrappers, hooks, gain report, migration
+|-- workers/                        # CLI backends and model profiles
+|-- tests/
+`-- evals/
 ```
 
-For local development, load the checked-out plugin for one session with either host:
+For local development, invoke either host from the target workspace using the
+absolute checkout path:
 
 ```powershell
-copilot --plugin-dir .
-claude --plugin-dir .
+copilot --plugin-dir "C:\path\to\auto-router"
+claude --plugin-dir "C:\path\to\auto-router"
 ```
 
-The native hooks cover Copilot's `view` tool and Claude Code's `Read` tool. Small files and targeted line ranges are left to the host. Full-file reads are evaluated by the shared policy engine; the default bulk-read gate is above 350 lines, at least 3 files, or approximately 7000 tokens, with a 1200-token minimum to avoid routing small contexts where worker overhead dominates.
+The native hooks cover Copilot's `view` and Claude Code's `Read`. Small files and
+targeted line ranges are left to the host. Full-file reads use the shared policy:
+bulk-reader thresholds are over 350 lines, at least 3 files, or approximately
+7,000 tokens, with a configured **1,000-token minimum**. These are policy gates,
+not a promise that every file over 350 lines routes; risk, context, path, and
+other eligibility checks still apply.
 
 ## Routing Engine
+
+Run these development commands from the plugin checkout; substitute real source
+paths. For another repository, invoke a wrapper from that workspace; the writer
+examples also set explicit `--cwd`.
 
 Route a task without executing it:
 
@@ -185,17 +247,29 @@ The parent retains debugging, architectural judgment, precise edits, high-risk o
 
 ## Automatic preToolUse Handoff
 
-When either host's pre-tool hook detects a qualifying full-file read, it automatically invokes the `bulk-reader` worker with a generic file-summary question. On success, the hook denies the original read and returns the validated summary and references in the permission-denial reason for the parent agent to use. The parent should not retry the full-file read; it can request targeted lines if the summary is insufficient. Copilot events use `toolName: "view"` and `toolArgs`; Claude Code events use `tool_name: "Read"` and `tool_input.file_path`. The router selects the matching worker backend.
+When either host's pre-tool hook detects a qualifying full-file read, it invokes
+the `bulk-reader` worker. The question uses recent prompt context when available,
+otherwise a generic file-summary request. Only after validated success does the
+hook deny the original read and return the summary and references in the
+permission-denial reason for the parent to use. The parent should not retry the
+full-file read; it can request targeted lines if the summary is insufficient.
+Copilot events use `toolName: "view"` and `toolArgs`; Claude Code events use
+`tool_name: "Read"` and `tool_input.file_path`. The router selects the matching
+worker backend. This is automatic execution, not a deny-only instruction to
+manually dispatch another worker.
 
 If the worker CLI is unavailable, times out, returns an error, or produces an unusable result, the hook logs the failure and allows the original read instead of blocking it. Hook timeouts are set to 150 seconds to exceed the bulk-reader's 120-second worker timeout.
 
 ## Automatic Native Profile Guidance
 
 Prompt hooks can recommend a native subagent profile for clear, low-risk
-delegated work. The host remains the orchestrator: Auto Router does not start a
-second CLI process, replace native delegation, or call a classifier model.
+delegated work. For this guidance, the host remains the orchestrator: Auto
+Router does not start a second CLI process, replace native delegation, or call a
+classifier model. The bulk skills are separate CLI-backed execution paths.
 
-Guidance is enabled by default. Disable only Auto Router's prompt guidance with:
+Native profile guidance is enabled by default. The shared prompt-guidance switch
+below also disables opt-in writer recommendations, but not read hooks or explicit
+wrapper calls:
 
 ```powershell
 $env:AUTO_ROUTER_AUTO_SELECTION_ENABLED = "false"
@@ -206,7 +280,8 @@ implementation can select `standard-worker`, and substantial non-debugging
 analysis can select `deep-investigator`. Claude profiles set model and effort
 (`haiku/low`, `sonnet/medium`, `opus/high`). Copilot profiles set model only
 (`gpt-5-mini`, `gpt-6-luna`, `claude-sonnet-4.6`); they do not change the user's
-`autoTier` or other global settings. Explicit model choices remain authoritative.
+`autoTier` or other global settings. These are native-agent profile settings,
+not worker model overrides. Explicit model choices remain authoritative.
 
 High-risk, security-sensitive, debugging, ambiguous, and unsupported prompts
 receive no profile recommendation and stay with the host. Turning the flag off
@@ -236,18 +311,21 @@ Claude Code event:
 }
 ```
 
-No manual forwarding is needed for hooked reads. To run a read directly through the router with a custom, task-specific question, pass the event on standard input:
+No manual forwarding is needed for hooked reads. To run a read directly through
+the router with a custom question, save an event above as `hook-event.json`,
+replace its illustrative path with a real absolute file path, and pass it on
+standard input from the plugin checkout:
 
 PowerShell:
 
 ```powershell
-python .\router\cli.py execute --request-file - --question "<the user's current task/question>"
+Get-Content -Raw -LiteralPath .\hook-event.json | python .\router\cli.py execute --request-file - --question "<the user's current task/question>"
 ```
 
 Bash:
 
 ```bash
-python3 ./router/cli.py execute --request-file - --question "<the user's current task/question>"
+python3 ./router/cli.py execute --request-file - --question "<the user's current task/question>" < hook-event.json
 ```
 
 For direct CLI use, consume the validated result or fallback. Do not retry a full-file read that a hook successfully routed.
@@ -256,8 +334,8 @@ For direct CLI use, consume the validated result or fallback. Do not retry a ful
 
 | Route | Typical selection |
 | --- | --- |
-| `bulk-reader` | Read, summarize, search, or review 3+ files, a full file over 350 lines, or roughly 7,000+ tokens |
-| `bulk-writer` | Low/medium-risk repetitive boilerplate generation grounded by reference files |
+| `bulk-reader` | Low-risk read/search/review meeting size/context gates, including the 1,000-token minimum |
+| `bulk-writer` | Low/medium-risk repetitive generation with real references, within input and output limits |
 | `knowledge-graph` | Structural search, callers, dependencies, impact, architecture |
 | `parallel-agents` | Two or more explicitly independent work items |
 | `primary-model-fallback` | Ambiguous, debugging, precise-edit, sensitive, binary, high-risk, or unmatched work |
@@ -268,10 +346,15 @@ The skill descriptions advertise these activation cases to the host. The automat
 
 ## Delegated Reads
 
+Invoke the installed wrapper by absolute plugin path from the target workspace.
+Replace example paths with files that exist; a small request can fall back to
+normal reading rather than starting a worker.
+
 Unix/macOS:
 
 ```bash
-bash ./scripts/bulk_read.sh \
+cd /path/to/target-repository
+bash "/path/to/auto-router/scripts/bulk_read.sh" \
   --question "Explain the request flow" \
   --paths src/service.py src/client.py
 ```
@@ -279,9 +362,10 @@ bash ./scripts/bulk_read.sh \
 Windows PowerShell:
 
 ```powershell
-.\scripts\bulk_read.ps1 `
+Set-Location 'C:\path\to\target-repository'
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\auto-router\scripts\bulk_read.ps1" `
   --question "Explain the request flow" `
-  --paths src/service.py src/client.py
+  --paths src\service.py src\client.py
 ```
 
 The script creates a routed request. If eligible, the dispatcher selects the `bulk-reader` logical profile, checks the cache, invokes the selected worker CLI, validates the summary schema, and emits a `worker` result. Pass `--worker-backend claude_code_cli` to either wrapper to use Claude Code; the default remains `copilot_cli`.
@@ -290,15 +374,9 @@ The router keeps each worker prompt below the practical command-line limit (`AUT
 
 ### Windows PowerShell execution policy
 
-The default Windows policy blocks unsigned `.ps1` scripts. Run the wrappers with a per-invocation bypass:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\bulk_read.ps1 `
-  --question "Explain the request flow" `
-  --paths src/service.py src/client.py
-```
-
-Alternatives: `Set-ExecutionPolicy -Scope Process Bypass` (current shell only) or `Unblock-File .\scripts\*.ps1` for downloaded copies. The automatic hooks call `python` directly and are not affected.
+Windows execution policy can block unsigned `.ps1` scripts. The example uses a
+per-invocation bypass; it does not change persistent policy. The read hooks
+invoke Python directly and do not require this PowerShell bypass.
 
 Large summary chunks are executed with bounded concurrency (four worker
 processes by default) to avoid serial Copilot CLI startup latency. Override
@@ -321,7 +399,13 @@ to use bounded code intelligence, searches, and targeted reads.
 
 ## Cache and Privacy
 
-Validated worker results are cached by schema/capability version, normalized request metadata, repository identity, working marker, and file content hashes. Raw source and prompts are not persisted. Sensitive paths and binary inputs bypass delegation and caching.
+Validated worker results are cached by schema/capability version, normalized
+request metadata, repository identity, working marker, and file content hashes.
+The output cache does not persist raw source inputs or prompts, but cached
+results can contain summaries or generated content. Sensitive paths and binary
+inputs bypass delegation and caching. Eligible delegation sends task context
+and references to the selected authenticated CLI; local caching is not a
+guarantee that source stays on the machine.
 
 The default cache location is:
 
@@ -345,7 +429,12 @@ So that read summaries answer your actual task, the prompt hook stores your late
 
 ### Parent model and savings
 
-The savings report prices the direct baseline against your actual main model. Detection order: `AUTO_ROUTER_PARENT_MODEL`, a `model` field in the hook event, the Claude transcript, `~/.copilot/config.json`, then the prompt hook. When none identifies the model, the configured baseline is used and the report labels those records as assumed.
+The report uses a detected or explicitly supplied parent model for baseline
+pricing. Detection order: `AUTO_ROUTER_PARENT_MODEL`, a `model` field in the hook
+event, the Claude transcript, `~/.copilot/config.json`, then the prompt hook.
+When none identifies the model, the configured baseline is used and labeled as
+assumed. This is accounting metadata, not a change to the worker or parent model,
+and does not prove actual billing.
 
 ## Telemetry
 
@@ -383,28 +472,53 @@ Run the installed script by its absolute plugin path while keeping the target
 repository as the working directory:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File "<plugin-root>\scripts\bulk_write.ps1" `
-  --cwd "<target-repository>" `
-  --question "Generate repetitive tests matching the reference style. Specify the behaviors for FirstTest and SecondTest." `
+Set-Location 'C:\path\to\target-repository'
+powershell -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\auto-router\scripts\bulk_write.ps1" `
+  --cwd "C:\path\to\target-repository" `
+  --question "Generate repetitive boilerplate tests FirstTest for <behavior A> and SecondTest for <behavior B>, matching the reference style." `
   --paths tests\ExistingTest.java `
   --targets tests\FirstTest.java tests\SecondTest.java
 ```
 
-For Claude append `--worker-backend claude_code_cli`; Copilot is the default.
-Bash uses `<plugin-root>/scripts/bulk_write.sh` with the same arguments.
+Unix/macOS:
+
+```bash
+cd /path/to/target-repository
+bash "/path/to/auto-router/scripts/bulk_write.sh" \
+  --cwd "/path/to/target-repository" \
+  --question "Generate repetitive boilerplate tests FirstTest for <behavior A> and SecondTest for <behavior B>, matching the reference style." \
+  --paths tests/ExistingTest.java \
+  --targets tests/FirstTest.java tests/SecondTest.java
+```
+
+Replace the example question with concrete behaviors and constraints; the
+wrapper does not fill in missing requirements.
+For Claude append `--worker-backend claude_code_cli`; this requires a standalone,
+authenticated Claude CLI. Copilot is the default.
 Reference paths must exist; target paths are repository-relative and may be new.
 Forward the recommendation's `--request-id` to correlate its lifecycle.
 `--parent-model` records a known parent model for accounting, not a worker override.
 
+| Writer wrapper argument | Purpose |
+| --- | --- |
+| `--question` | Bounded generation task and acceptance constraints |
+| `--paths` | Existing input files; the wrapper also uses them as references |
+| `--targets` | Exact requested repository-relative output destinations |
+| `--cwd` | Target repository, not plugin root |
+| `--worker-backend` | `copilot_cli` (default) or `claude_code_cli` |
+| `--parent-model` | Parent model accounting metadata only |
+| `--request-id` | Correlates recommendation and execution lifecycle |
+
 With targets, `payload.worker_output` is
 `{"schema_version":1,"kind":"candidate_batch","artifacts":[{"target":"...","content":"...","language":"..."}]}`.
-The entire batch is rejected if it is incomplete, malformed, duplicated, escaping,
-excluded, or oversized. Resolved destinations are checked too. Default limits
-are three reference files / 200 input lines / approximately 4,000 input tokens,
+The batch must match the requested target set exactly. The entire batch is
+rejected if it is incomplete, malformed, duplicated, escaping, excluded, has
+colliding destinations, or is oversized. Resolved destinations are checked too.
+Default limits are three reference files / 200 input lines / approximately 4,000 input tokens,
 and independently three output artifacts / 16,000 response characters
 (`config/capabilities.yaml`). Generation prompts are never split into independent
-reader-style chunks. Without targets, the existing single `candidate_code`
-contract remains supported, including the reference-style test example.
+reader-style chunks. Without targets, the legacy single `candidate_code`
+contract remains supported.
 
 Review generated output, apply it through the primary agent, and run the narrowest relevant test or compiler check. Do not use bulk-writer for debugging, security-sensitive code, migrations, deployments, or architectural decisions.
 
@@ -416,19 +530,36 @@ Writer credit/net savings are **N/A** without a matched direct-generation
 baseline and parent review/application cost evidence. CLI token estimates and
 configured pricing are not exact billing.
 
-Keep automatic recommendations default-off until controlled trials pass for
-**both** hosts, including generated-code checks and verified positive end-to-end
-savings. A successful Copilot trial alone does not establish that gate. An
-expired Claude OAuth session must be renewed through the host's normal login
-flow; the router surfaces it as fallback rather than bypassing authentication.
+No equal-quality end-to-end writer savings have been established. A successful
+generation on one host does not certify another host or establish net savings.
+The staged-artifact proposal does not change the released handoff: the parent
+still receives candidate content and applies it itself.
 
-For an unpublished local checkout, start a development host with
-`copilot --plugin-dir "<checkout>"` or `claude --plugin-dir "<checkout>"`.
-Installed copies do not automatically follow working-tree edits. After a
-reviewed release is available, use the supported plugin update command for the
-installed source (`copilot plugin update auto-router` or
-`claude plugin update auto-router@auto-router-marketplace`) and restart the host.
-Do not patch installed cache files as the source of truth.
+## Configuration and troubleshooting
+
+| Setting | Effect |
+| --- | --- |
+| `AUTO_ROUTER_AUTO_SELECTION_ENABLED=false` | Disables native and writer prompt recommendations, not read hooks or explicit wrapper calls |
+| `AUTO_ROUTER_WRITER_SELECTION_ENABLED=true` | Opts into writer recommendations only; does not grant eligibility |
+| `AUTO_ROUTER_WORKER_BACKEND` | Session default for direct worker requests |
+| `AUTO_ROUTER_BULK_READER_MODEL` | Overrides the reader profile model for the selected backend |
+| `AUTO_ROUTER_PROMPT_CONTEXT_ENABLED=false` | Disables local prompt-context capture |
+| `AUTO_ROUTER_PARENT_MODEL` | Supplies parent accounting metadata |
+| `AUTO_ROUTER_CACHE_DISABLED`, `AUTO_ROUTER_CACHE_BYPASS` | Controls cache use without deleting stored state |
+
+Set environment variables before starting the host. Detailed cache, prompt,
+concurrency, and metrics controls are described in their sections.
+
+| Symptom | Check or next step |
+| --- | --- |
+| Repository clone/install fails | Confirm explicit read access, `gh auth status`, SSO, and `git ls-remote` |
+| Worker unavailable or authentication expired | Check Python/PyYAML and selected CLI on the actual host's PATH; renew with `copilot login` or `claude auth login` |
+| Full-file read remains normal | May be below the 1,000-token minimum, ineligible, or a worker failure; inspect telemetry rather than forcing delegation |
+| Validated read summary replaced a read | Use the summary and targeted line reads; do not retry the same full-file read |
+| Writer falls back | Check references, risk, generation-only scope, exact targets, and independent input/output bounds |
+| PowerShell blocks a wrapper | Use the per-invocation `-ExecutionPolicy Bypass -File` example, not a persistent policy change |
+| GUI plugin discovery or hooks fail | Consult the support matrix; space-containing Copilot hook paths and portable MCP packaging are known gaps |
+| Gain shows N/A or unpriced models | Supply known accounting metadata/pricing; missing evidence is not zero cost |
 
 ## Model Profiles
 
@@ -453,21 +584,25 @@ Entries without a `backend` use `copilot_cli` for backward compatibility. Claude
 $env:AUTO_ROUTER_BULK_READER_MODEL = "<model-supported-by-selected-backend>"
 ```
 
-## Tests
+## Contributor verification
 
-Run the offline tests from the repository root:
+Run the existing offline checks from the repository root:
 
 ```powershell
-python -m unittest discover -s tests -p "test_*.py" -v
+python -m unittest discover -s tests -p "test_*.py"
+python .\evals\run_evals.py --quiet
 ```
 
 The tests mock worker subprocess execution for both backends. They do not consume CLI quota or send source files to an external API.
 
 The offline evaluation also checks profile selection and host mappings,
 high-risk/debug/ambiguous fallback, explicit model overrides, opt-out behavior,
-and estimated net credit/token savings with prompt-hint token overhead.
+and estimated net credit/token savings with prompt-hint token overhead. These
+are synthetic/offline checks, not GUI certification or evidence of live
+equal-quality savings. No separate build or lint tooling is configured in the
+current CI.
 
-## Token Usage Estimates
+## Usage and gain reporting
 
 Each successful delegation records an estimated event in:
 
@@ -492,9 +627,24 @@ Filter the report or emit machine-readable output:
 ```powershell
 python .\scripts\router_gain.py --profile bulk-reader --since 7d
 python .\scripts\router_gain.py `
-  --parent-model claude-opus-4.8
+  --parent-model "<known-parent-model-id>"
 python .\scripts\router_gain.py --json
 ```
+
+For a custom metrics file, explicitly include the matching lifecycle telemetry:
+
+```powershell
+python .\scripts\router_gain.py `
+  --metrics-file "C:\path\to\router-metrics.jsonl" `
+  --telemetry-file "C:\path\to\telemetry.jsonl" `
+  --json
+```
+
+Default reports merge writer lifecycle automatically and show a writer row even
+with zero use. Recommendations, attempts, validated generation, output-cache
+reuse, and fallbacks are different events. Writer generation is not reader
+compression: writer credit/net savings remain **N/A** without a matched direct
+generation baseline and parent review/application evidence.
 
 The default human report is intentionally small: it shows token processing and
 credit savings for `bulk-reader`, `bulk-writer`, and the total. Pass the model
@@ -509,12 +659,12 @@ unpriced model names and excludes those records from credit savings. JSON keeps
 the structured `records_missing_model_pricing` and `unpriced_models` fields
 without adding a prose warning.
 
-Net token savings compare source tokens against worker input/output plus the
-returned summary and include cache-hit records. The cache row's estimated worker
+For reader summaries, net token savings compare source tokens against worker
+input/output plus the returned summary and include cache-hit records. The cache row's estimated worker
 tokens avoided is shown separately; adding that estimate again to net savings
 would double-count cache hits.
 
-The credit formulas are:
+The reader credit estimate uses:
 
 ```text
 Direct credits =
@@ -536,8 +686,8 @@ python .\scripts\router_gain.py `
   --json
 ```
 
-Token counts remain available as diagnostics. The report separates primary
-context reduction from whole-system usage:
+Token counts remain available as diagnostics. For reads, the report separates
+primary context reduction from whole-system usage:
 
 ```text
 Primary context avoided = source tokens - returned summary tokens
@@ -551,7 +701,10 @@ and data-quality counts. Cache savings are reported only when cached records
 have explicitly marked non-cached records for the same profile; the estimate
 uses that profile's observed average worker processing cost.
 
-These values use the rough estimate of four characters per token. They are not exact billing or quota measurements. A positive primary reduction can coexist with a positive total token change because the worker is an additional CLI session.
+Estimated counts use a rough four characters per token. Actual CLI-reported
+usage, those estimates, configured-price calculations, and provider billing are
+not interchangeable. A reduction in parent context can coexist with higher
+whole-system usage because the worker is an additional CLI session.
 Failed attempts that terminate through a subprocess timeout may have consumed
 tokens that the local process cannot observe, so reported net savings can be
 optimistic when timeouts occur.
@@ -563,9 +716,17 @@ credits charged by either provider.
 
 - Nested workers are additional Copilot CLI or Claude Code CLI processes and may consume additional quota.
 - Context usage is estimated when the parent does not supply an explicit percentage.
-- Bulk-writer does not write candidate files automatically.
-- Bash scripts require Bash or WSL on Windows; use the PowerShell wrappers on Windows.
+- Bulk-writer never applies source files; parent review, application, and validation are required.
+- Bash wrappers require Bash. Prefer PowerShell on Windows; a shell example does not certify WSL/remote host integration.
 - Host-action results require the parent agent to invoke graph tools or subagents.
 - A live worker smoke test requires an existing login for the selected CLI and available model identifiers.
 
-To disable the plugin, remove `--plugin-dir .` from the host invocation or disable it through the host's plugin management.
+To disable a session-only plugin, omit `--plugin-dir` from the host invocation.
+For installed plugins, use the host's plugin management.
+
+## See Also
+
+- [Desktop/VS Code staged-writer architecture](docs/architecture/desktop-vscode-staged-writer.md)
+  — proposed future interfaces and acceptance gates, not shipped writer tools.
+- [Capability policy](config/capabilities.yaml) — configured thresholds, budgets,
+  risk ceilings, and execution kinds.
