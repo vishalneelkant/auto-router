@@ -12,6 +12,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import router_gain
+from router import gain as gain_module
 
 
 class RouterGainTests(unittest.TestCase):
@@ -469,6 +470,238 @@ models:
         self.assertEqual(exit_code, 0)
         self.assertEqual(report["event_count"], 0)
         self.assertIsNone(report["tokens"]["net_tokens_saved"])
+        self.assertEqual(report["writer_usage"]["status"], "not_used")
+        self.assertEqual(report["writer_usage"]["attempted_count"], 0)
+        self.assertEqual(report["credits_by_profile"]["bulk-writer"]["records"], 0)
+        self.assertIsNone(report["credits_by_profile"]["bulk-writer"]["credits_saved"])
+
+    def test_empty_human_report_shows_zero_writer_row(self):
+        output = self._run([])
+
+        writer_row = next(line for line in output.splitlines() if line.startswith("bulk-writer"))
+        self.assertRegex(writer_row, r"bulk-writer\s+0\s+0\s+N/A\s+N/A\s+N/A")
+        self.assertIn("not used in this window", output)
+
+    def test_writer_recommendations_are_not_executions(self):
+        report = json.loads(self._run([
+            {
+                "event_type": "profile_recommendation",
+                "profile": "bulk-writer",
+                "request_id": "recommendation-1",
+            },
+        ], "--json"))
+
+        self.assertEqual(report["writer_usage"]["status"], "recommended_only")
+        self.assertEqual(report["writer_usage"]["recommendation_count"], 1)
+        self.assertEqual(report["writer_usage"]["attempted_count"], 0)
+        self.assertEqual(report["writer_usage"]["successful_generated_count"], 0)
+        self.assertEqual(report["tokens"]["records"], 0)
+        self.assertEqual(report["data_quality"]["events_missing_complete_token_data"], 0)
+
+    def test_writer_attempt_fallback_and_cache_statuses(self):
+        for result, status, cached, fallback in (
+            ({}, "attempted_or_fallback", 0, 0),
+            ({"route_status": "fallback", "validation_failed": True},
+             "attempted_or_fallback", 0, 1),
+            ({"route_status": "worker", "cache_hit": False},
+             "successful_generated", 0, 0),
+            ({"route_status": "worker", "cache_hit": True}, "cached", 1, 0),
+        ):
+            with self.subTest(result=result):
+                events = [{
+                    "event_type": "route_attempt",
+                    "route": "bulk-writer",
+                    "request_id": "writer-1",
+                }]
+                if result:
+                    events.append({
+                        "event_type": "route_result",
+                        "profile": "bulk-writer",
+                        "request_id": "writer-1",
+                        **result,
+                    })
+                report = json.loads(self._run(events, "--json"))
+                usage = report["writer_usage"]
+                self.assertEqual(usage["status"], status)
+                self.assertEqual(usage["attempted_count"], 1)
+                self.assertEqual(usage["cached_count"], cached)
+                self.assertEqual(usage["fallback_count"], fallback)
+                self.assertEqual(
+                    usage["validation_failure_count"],
+                    int(result.get("validation_failed", False)),
+                )
+                self.assertEqual(report["credits_by_profile"]["bulk-writer"]["records"], 0)
+                self.assertIsNone(report["credits"]["credits_saved"])
+
+    def test_dispatcher_writer_attempt_cannot_claim_generation_or_cache_success(self):
+        for merge in (False, True):
+            for fallback in (False, True):
+                with self.subTest(merge=merge, fallback=fallback):
+                    events = [{
+                        "event_type": "route_attempt",
+                        "request_id": "claude-writer-1",
+                        "profile": "bulk-writer",
+                        "route": "bulk-writer",
+                        "route_status": "worker",
+                        "worker_backend": "claude_code_cli",
+                    }]
+                    if fallback:
+                        events.append({
+                            "event_type": "route_result",
+                            "request_id": "claude-writer-1",
+                            "profile": "bulk-writer",
+                            "route_status": "fallback",
+                            "worker_backend": "claude_code_cli",
+                            "fallback_used": True,
+                            "success": False,
+                        })
+                    if merge:
+                        events = gain_module.merge_events([], events)
+                        attempts = [
+                            observation
+                            for observation in events[0]["_writer_lifecycle"]
+                            if observation["event_type"] == "route_attempt"
+                        ]
+                        self.assertEqual(len(attempts), 1)
+                        self.assertEqual(attempts[0]["route_status"], "worker")
+                        self.assertEqual(attempts[0]["worker_backend"], "claude_code_cli")
+                    report = router_gain.build_report(
+                        events, source_file=Path("telemetry.jsonl"),
+                        read_result=router_gain.ReadResult(events, len(events), 0),
+                    )
+
+                    usage = report["writer_usage"]
+                    self.assertEqual(usage["status"], "attempted_or_fallback")
+                    self.assertEqual(usage["attempted_count"], 1)
+                    self.assertEqual(usage["successful_generated_count"], 0)
+                    self.assertEqual(usage["cached_count"], 0)
+                    self.assertEqual(usage["fallback_count"], int(fallback))
+                    self.assertEqual(report["tokens"]["records"], 0)
+                    self.assertIsNone(report["credits"]["credits_saved"])
+
+    def test_merging_preserves_writer_lifecycle_without_duplicate_token_records(self):
+        metrics = [{
+            "request_id": "writer-1",
+            "profile": "bulk-writer",
+            "operation": "generate",
+            "route_status": "worker",
+            "success": True,
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 200,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 700,
+        }]
+        telemetry = [
+            {"event_type": "profile_recommendation", "profile": "bulk-writer",
+             "request_id": "writer-1"},
+            {"event_type": "route_attempt", "route": "bulk-writer",
+             "request_id": "writer-1"},
+            {"event_type": "route_result", "profile": "bulk-writer",
+             "request_id": "writer-1", "route_status": "worker", "cache_hit": False},
+        ]
+        merged = gain_module.merge_events(metrics, telemetry)
+        report = router_gain.build_report(
+            merged, source_file=Path("metrics.jsonl"),
+            read_result=router_gain.ReadResult(merged, 4, 0),
+        )
+
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["event_type"], "route_result")
+        self.assertEqual(
+            {event.get("event_type") for event in merged[0]["_writer_lifecycle"]},
+            {"profile_recommendation", "route_attempt", "route_result", None},
+        )
+        self.assertEqual(report["tokens"]["records"], 1)
+        self.assertEqual(report["writer_usage"]["recommendation_count"], 1)
+        self.assertEqual(report["writer_usage"]["attempted_count"], 1)
+        self.assertEqual(report["writer_usage"]["successful_generated_count"], 1)
+        self.assertIsNone(report["credits"]["credits_saved"])
+
+    def test_cached_lifecycle_is_not_new_generation_when_metrics_omit_cache_state(self):
+        events = gain_module.merge_events(
+            [{"request_id": "writer-1", "profile": "bulk-writer",
+              "route_status": "worker", "success": True}],
+            [{"request_id": "writer-1", "profile": "bulk-writer",
+              "event_type": "route_result", "route_status": "worker", "cache_hit": True}],
+        )
+        report = router_gain.build_report(
+            events, source_file=Path("metrics.jsonl"),
+            read_result=router_gain.ReadResult(events, 2, 0),
+        )
+
+        self.assertEqual(report["writer_usage"]["status"], "cached")
+        self.assertEqual(report["writer_usage"]["cached_count"], 1)
+        self.assertEqual(report["writer_usage"]["successful_generated_count"], 0)
+
+    def test_default_report_includes_writer_telemetry_beside_existing_metrics(self):
+        metrics = [{
+            "request_id": "reader-1", "profile": "bulk-reader",
+            "success": True, "duration_ms": 10,
+            "estimated_source_tokens": 1000, "worker_input_tokens": 200,
+            "worker_output_tokens": 100, "returned_summary_tokens": 100,
+        }]
+        telemetry = [
+            {"event_type": "route_result", "request_id": "reader-1",
+             "profile": "bulk-reader", "success": False, "duration_ms": 2000},
+            {"event_type": "profile_recommendation", "request_id": "writer-1",
+             "profile": "bulk-writer"},
+            {"event_type": "route_attempt", "request_id": "writer-1",
+             "route": "bulk-writer"},
+            {"event_type": "route_result", "request_id": "writer-1",
+             "profile": "bulk-writer", "route_status": "fallback",
+             "validation_failed": True},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            metrics_file = Path(directory) / "metrics.jsonl"
+            telemetry_file = Path(directory) / "telemetry.jsonl"
+            for path, events in ((metrics_file, metrics), (telemetry_file, telemetry)):
+                path.write_text(
+                    "".join(json.dumps(event) + "\n" for event in events), encoding="utf-8"
+                )
+            output = io.StringIO()
+            with (
+                mock.patch.object(gain_module, "metrics_path", return_value=metrics_file),
+                mock.patch.object(gain_module, "default_telemetry_path", return_value=telemetry_file),
+                redirect_stdout(output),
+            ):
+                exit_code = gain_module.run_report(["--json"])
+
+        self.assertEqual(exit_code, 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["event_count"], 2)
+        self.assertEqual(report["writer_usage"]["status"], "attempted_or_fallback")
+        self.assertEqual(report["writer_usage"]["recommendation_count"], 1)
+        self.assertEqual(report["writer_usage"]["attempted_count"], 1)
+        self.assertEqual(report["writer_usage"]["fallback_count"], 1)
+        self.assertEqual(report["operations"]["success_count"], 1)
+        self.assertEqual(report["operations"]["average_duration_ms"], 10)
+        self.assertEqual(report["tokens"]["net_tokens_saved"], 600)
+
+    def test_explicit_telemetry_file_merges_writer_success_only_once(self):
+        events = [{
+            "request_id": "writer-1", "profile": "bulk-writer", "operation": "generate",
+            "route_status": "worker", "success": True,
+            "estimated_source_tokens": 1000, "worker_input_tokens": 200,
+            "worker_output_tokens": 100, "returned_summary_tokens": 700,
+        }]
+        telemetry = [
+            {"event_type": "route_attempt", "request_id": "writer-1", "route": "bulk-writer"},
+            {"event_type": "route_result", "request_id": "writer-1",
+             "profile": "bulk-writer", "route_status": "worker", "cache_hit": False},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            telemetry_file = Path(directory) / "telemetry.jsonl"
+            telemetry_file.write_text(
+                "".join(json.dumps(event) + "\n" for event in telemetry), encoding="utf-8"
+            )
+            output = self._run(events, "--telemetry-file", str(telemetry_file), "--json")
+        report = json.loads(output)
+
+        self.assertEqual(report["event_count"], 1)
+        self.assertEqual(report["tokens"]["records"], 1)
+        self.assertEqual(report["writer_usage"]["attempted_count"], 1)
+        self.assertEqual(report["writer_usage"]["successful_generated_count"], 1)
+        self.assertIsNone(report["credits"]["credits_saved"])
 
     def _run(self, events: list[dict], *arguments: str) -> str:
         with tempfile.TemporaryDirectory() as directory:

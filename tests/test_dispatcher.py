@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROUTER_DIR = Path(__file__).resolve().parents[1]
@@ -24,6 +25,116 @@ from router.cache import RouterCache
 
 
 class DispatcherTests(unittest.TestCase):
+    def test_candidate_batch_runs_through_both_backends_without_writing_files(self):
+        for backend in ("copilot_cli", "claude_code_cli"):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                reference = root / "reference.py"
+                reference.write_text("VALUE = 0\n", encoding="utf-8")
+                output = json.dumps({
+                    "schema_version": 1, "kind": "candidate_batch",
+                    "artifacts": [
+                        {"target": "one.py", "content": "VALUE = 1\n"},
+                        {"target": "two.py", "content": "VALUE = 2\n"},
+                    ],
+                })
+                runner = mock.Mock(return_value=subprocess.CompletedProcess(
+                    [], 0, stdout=output, stderr=""
+                ))
+                resolver = SimpleNamespace(
+                    resolve_models=mock.Mock(return_value=(
+                        {"max_output_tokens": 4000},
+                        [{"model": "fixture-model", "backend": backend}],
+                    )),
+                    SYSTEM_PROMPT="Return the requested output.",
+                    MAX_PROMPT_CHARS=24000,
+                    build_copilot_command=lambda model, prompt: ["copilot-fixture", model, prompt],
+                    validate_worker_output=lambda value: value,
+                    record_metrics=mock.Mock(),
+                )
+                claude = SimpleNamespace(
+                    build_claude_command=lambda model, prompt: ["claude-fixture", model, prompt],
+                    validate_worker_output=lambda value: value,
+                )
+                dispatcher = RouterDispatcher(
+                    cache=RouterCache(root / "cache"),
+                    subprocess_runner=runner, resolver_module=resolver,
+                    claude_backend_module=claude,
+                    telemetry_destination=root / "telemetry.jsonl",
+                )
+                request = build_request_from_cli(build_parser().parse_args([
+                    "execute", "--operation", "generate", "--risk", "low",
+                    "--question", "Generate repetitive boilerplate matching this reference",
+                    "--paths", str(reference), "--references", str(reference),
+                    "--targets", "one.py", "two.py", "--expected-output", "candidate_batch",
+                    "--worker-backend", backend, "--cwd", str(root),
+                ]))
+                result = dispatcher.execute(request)
+                self.assertIsInstance(result, WorkerResult)
+                self.assertEqual(result.output_schema, "candidate_batch")
+                self.assertEqual(result.payload["artifact_count"], 2)
+                self.assertFalse((root / "one.py").exists())
+                self.assertFalse((root / "two.py").exists())
+                self.assertEqual(
+                    runner.call_args.args[0][0],
+                    "claude-fixture" if backend == "claude_code_cli" else "copilot-fixture",
+                )
+                cached = dispatcher.execute(request)
+                self.assertTrue(cached.payload["cache_hit"])
+                self.assertEqual(runner.call_count, 1)
+                event = resolver.record_metrics.call_args.args[0]
+                self.assertEqual(event["profile"], "bulk-writer")
+                self.assertEqual(event["operation"], "generate")
+                self.assertEqual(event["worker_input_tokens"], 0)
+                self.assertEqual(event["artifact_count"], 2)
+                self.assertGreater(event["candidate_tokens"], 0)
+                self.assertGreater(
+                    event["returned_summary_tokens"], event["candidate_tokens"]
+                )
+                self.assertEqual(event["worker_backend"], backend)
+                self.assertNotIn("estimated_primary_tokens_saved", event)
+
+    def test_candidate_batch_rejects_bad_request_before_execution_and_partial_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / "reference.py"
+            reference.write_text("VALUE = 0\n", encoding="utf-8")
+            executor = mock.Mock(return_value=(json.dumps({
+                "schema_version": 1, "kind": "candidate_batch",
+                "artifacts": [{"target": "one.py", "content": "VALUE = 1\n"}],
+            }), "fixture-model"))
+            dispatcher = RouterDispatcher(
+                cache=RouterCache(root / "cache"), worker_executor=executor,
+                telemetry_destination=root / "telemetry.jsonl",
+            )
+            arguments = [
+                "execute", "--operation", "generate", "--question",
+                "Generate a test matching the reference style",
+                "--paths", str(reference), "--references", str(reference),
+                "--cwd", str(root), "--targets",
+            ]
+            invalid = build_request_from_cli(build_parser().parse_args(
+                arguments + ["../outside.py"]
+            ))
+            result = dispatcher.execute(invalid)
+            self.assertIsInstance(result, FallbackResult)
+            executor.assert_not_called()
+            partial = build_request_from_cli(build_parser().parse_args(
+                arguments + ["one.py", "two.py"]
+            ))
+            result = dispatcher.execute(partial)
+            self.assertIsInstance(result, FallbackResult)
+            self.assertEqual(result.payload["error_code"], "validation_failed")
+            self.assertFalse((root / "one.py").exists())
+            executor.side_effect = RuntimeError("Authentication session expired")
+            failure = dispatcher.execute(partial)
+            self.assertEqual(failure.payload["error_code"], "worker_failure")
+            events = [
+                json.loads(line) for line in
+                (root / "telemetry.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertFalse(events[-1]["validation_failed"])
+
     def test_number_lines_adds_one_based_source_locations(self):
         self.assertEqual(_number_lines("first\nsecond"), "1|first\n2|second")
 

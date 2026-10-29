@@ -23,8 +23,6 @@ capabilities:
       description: Generate predictable repetitive code.
       operations:
         - generate
-        - edit
-        - test
       execution_kind: worker
       risk_ceiling: medium
       reference_requirement: required
@@ -33,6 +31,8 @@ capabilities:
       token_threshold: 4000
       timeout_seconds: 120
       output_schema: candidate_code
+      max_output_files: 3
+      max_output_chars: 16000
     worker_profile: bulk-writer
 
   knowledge-graph:

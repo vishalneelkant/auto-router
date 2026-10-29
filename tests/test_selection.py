@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,6 +22,31 @@ from router.selection_hook import process_prompt_event
 
 
 class ProfileSelectionTests(unittest.TestCase):
+    def test_writer_recommendation_is_opt_in_and_generation_only(self):
+        prompt = "Generate repetitive boilerplate matching the reference style"
+        with mock.patch.dict(
+            os.environ, {"AUTO_ROUTER_WRITER_SELECTION_ENABLED": "false"}
+        ):
+            self.assertEqual(recommend_profile(prompt).profile_id, "standard-worker")
+        with mock.patch.dict(
+            os.environ, {"AUTO_ROUTER_WRITER_SELECTION_ENABLED": "true"}
+        ):
+            self.assertEqual(recommend_profile(prompt).profile_id, "bulk-writer")
+            for excluded in (
+                "Explain how to generate repetitive boilerplate",
+                "Review this template and write a summary",
+                "Generate repetitive authentication boilerplate",
+                "Generate repetitive database migration code",
+                "Generate repetitive boilerplate for a system-wide concurrency redesign across the repository",
+                "Run the tests for generated boilerplate",
+                "Generate repetitive boilerplate and use Haiku",
+            ):
+                with self.subTest(prompt=excluded):
+                    recommendation = recommend_profile(excluded)
+                    self.assertNotEqual(
+                        getattr(recommendation, "profile_id", None), "bulk-writer"
+                    )
+
     def test_selects_quick_standard_and_deep_profiles(self):
         cases = (
             ("Summarize the route behavior in router/policy.py", "quick"),
@@ -177,6 +203,39 @@ class ProfileSelectionTests(unittest.TestCase):
 
 
 class PromptHookAdapterTests(unittest.TestCase):
+    def test_writer_hint_uses_skill_and_host_backend_without_native_agent_advice(self):
+        prompt = "Generate repetitive boilerplate matching the reference style"
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+            os.environ, {
+                "AUTO_ROUTER_WRITER_SELECTION_ENABLED": "true",
+                "AUTO_ROUTER_TELEMETRY_FILE": str(Path(directory) / "telemetry.jsonl"),
+            }
+        ):
+            for host in ("copilot", "claude"):
+                with self.subTest(host=host):
+                    result = process_prompt_event(host, {"prompt": prompt})
+                    hint = (
+                        result["hookSpecificOutput"]["additionalContext"]
+                        if host == "claude"
+                        else result["modifiedTransformedPrompt"]
+                    )
+                    self.assertIn("bulk-writer", hint)
+                    self.assertNotIn("use the native agent", hint)
+                    self.assertNotIn("no CLI subprocess", hint)
+                    self.assertEqual(
+                        process_prompt_event(host, {"prompt": hint}), {}
+                    )
+                    events = [
+                        json.loads(line) for line in
+                        (Path(directory) / "telemetry.jsonl").read_text(
+                            encoding="utf-8"
+                        ).splitlines()
+                    ]
+                    self.assertIn(f"--request-id {events[-1]['request_id']}", hint)
+                    self.assertEqual(events[-1]["event_type"], "profile_recommendation")
+                    self.assertEqual(events[-1]["profile"], "bulk-writer")
+                    self.assertNotIn("prompt", events[-1])
+
     def test_claude_receives_context_for_native_agent(self):
         result = process_prompt_event(
             "claude",

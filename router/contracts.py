@@ -329,6 +329,8 @@ class CapabilityPolicy:
     min_independent_tasks: int = 0
     min_token_threshold: int = 0
     description: str | None = None
+    max_output_files: int = 3
+    max_output_chars: int = 0
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> CapabilityPolicy:
@@ -346,7 +348,10 @@ class CapabilityPolicy:
                 "timeout_seconds",
                 "output_schema",
             },
-            {"description", "min_independent_tasks", "min_token_threshold"},
+            {
+                "description", "min_independent_tasks", "min_token_threshold",
+                "max_output_files", "max_output_chars",
+            },
         )
         operations = _parse_string_sequence(payload["operations"], "operations")
         parsed_operations = tuple(
@@ -397,6 +402,12 @@ class CapabilityPolicy:
                 payload.get("min_token_threshold", 0),
                 "min_token_threshold",
             ),
+            max_output_files=_parse_positive_int(
+                payload.get("max_output_files", 3), "max_output_files"
+            ),
+            max_output_chars=_parse_non_negative_int(
+                payload.get("max_output_chars", 0), "max_output_chars"
+            ),
         )
 
     def to_dict(self) -> dict[str, JsonValue]:
@@ -413,6 +424,8 @@ class CapabilityPolicy:
             "output_schema": self.output_schema,
             "min_independent_tasks": self.min_independent_tasks,
             "min_token_threshold": self.min_token_threshold,
+            "max_output_files": self.max_output_files,
+            "max_output_chars": self.max_output_chars,
         }
 
 

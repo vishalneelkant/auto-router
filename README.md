@@ -2,6 +2,11 @@
 
 Auto Router is a context-aware plugin for GitHub Copilot CLI and Claude Code CLI. It makes deterministic routing decisions from task risk, operation, file size, estimated context use, references, and independent task count. It can delegate bounded work to the host's authenticated CLI backend or return structured actions for the parent agent.
 
+**Release 0.3.0** adds opt-in bulk-writer recommendations for both hosts, validated
+multi-file candidate batches, and writer lifecycle reporting with evidence-gated
+savings. Automatic writer recommendations remain disabled by default; generated
+files still require parent review, application, and verification.
+
 ## Requirements
 
 - GitHub Copilot CLI 1.0.83 or later and/or Claude Code CLI
@@ -21,6 +26,12 @@ python -m pip install pyyaml
 ```
 
 No `AUTO_ROUTER_API_KEY` or `AUTO_ROUTER_API_URL` is required. Worker access is provided by the authenticated CLI selected for the request.
+
+Claude Desktop's **local Code tab** supports the plugin's hooks and agents, but
+CLI-backed workers still require the standalone `claude` command, Python, and
+working CLI authentication in the Desktop environment. Desktop Chat can load
+skills but does not run the routing hooks or agents. Cowork compatibility has not
+been validated end-to-end. See the [official platform support matrix](https://claude.com/docs/plugins/platform-support.md).
 
 - Optional: the bundled `code-review-graph` MCP server starts through `scripts/run_graph_server.py` (`.mcp.json` for Claude Code, `.copilot.mcp.json` for Copilot CLI). It reuses a `code-review-graph` already on your `PATH`; otherwise it runs the pinned `code-review-graph==2.3.9` via `uvx` (or `pipx run`). With neither [`uv`](https://docs.astral.sh/uv/) nor an existing install the plugin still works; knowledge-graph routes use their primary-model fallback. Run `code-review-graph build` once in a repository to build its graph.
 
@@ -354,13 +365,70 @@ Routing telemetry is redacted and excludes source, prompts, worker responses, cr
 
 Bulk-writer is for predictable, reference-based boilerplate only. It returns a schema-validated candidate inside a JSON result; it does not overwrite source files.
 
+Automatic writer recommendations are a separate, default-off trial feature:
+
 ```powershell
-.\scripts\bulk_write.ps1 `
-  --question "Generate a test matching the reference style" `
-  --paths tests\ExistingTest.java
+$env:AUTO_ROUTER_WRITER_SELECTION_ENABLED = "true"
 ```
 
+Set this before starting Copilot or Claude. Clear it or set it to `false` to
+disable writer recommendations. Explicit skill invocation does not require the
+flag. Both hosts recommend the **bulk-writer skill**, not a native worker agent,
+for clearly eligible generation. Existing native quick/standard/deep
+recommendations are unchanged. Prompt hints are advisory; execution still checks
+references, risk, and budgets. Debugging, architectural redesign, security work,
+migrations, deployment, precise edits, and test execution stay with the parent.
+
+Run the installed script by its absolute plugin path while keeping the target
+repository as the working directory:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File "<plugin-root>\scripts\bulk_write.ps1" `
+  --cwd "<target-repository>" `
+  --question "Generate repetitive tests matching the reference style. Specify the behaviors for FirstTest and SecondTest." `
+  --paths tests\ExistingTest.java `
+  --targets tests\FirstTest.java tests\SecondTest.java
+```
+
+For Claude append `--worker-backend claude_code_cli`; Copilot is the default.
+Bash uses `<plugin-root>/scripts/bulk_write.sh` with the same arguments.
+Reference paths must exist; target paths are repository-relative and may be new.
+Forward the recommendation's `--request-id` to correlate its lifecycle.
+`--parent-model` records a known parent model for accounting, not a worker override.
+
+With targets, `payload.worker_output` is
+`{"schema_version":1,"kind":"candidate_batch","artifacts":[{"target":"...","content":"...","language":"..."}]}`.
+The entire batch is rejected if it is incomplete, malformed, duplicated, escaping,
+excluded, or oversized. Resolved destinations are checked too. Default limits
+are three reference files / 200 input lines / approximately 4,000 input tokens,
+and independently three output artifacts / 16,000 response characters
+(`config/capabilities.yaml`). Generation prompts are never split into independent
+reader-style chunks. Without targets, the existing single `candidate_code`
+contract remains supported, including the reference-style test example.
+
 Review generated output, apply it through the primary agent, and run the narrowest relevant test or compiler check. Do not use bulk-writer for debugging, security-sensitive code, migrations, deployments, or architectural decisions.
+
+Router-gain now shows writer usage even when there are no executions and
+distinguishes recommendations, attempts, fallbacks, validated generation, and
+cache reuse. Default reports incorporate writer lifecycle telemetry; a custom
+metrics file needs an explicit `--telemetry-file` to merge that evidence.
+Writer credit/net savings are **N/A** without a matched direct-generation
+baseline and parent review/application cost evidence. CLI token estimates and
+configured pricing are not exact billing.
+
+Keep automatic recommendations default-off until controlled trials pass for
+**both** hosts, including generated-code checks and verified positive end-to-end
+savings. A successful Copilot trial alone does not establish that gate. An
+expired Claude OAuth session must be renewed through the host's normal login
+flow; the router surfaces it as fallback rather than bypassing authentication.
+
+For an unpublished local checkout, start a development host with
+`copilot --plugin-dir "<checkout>"` or `claude --plugin-dir "<checkout>"`.
+Installed copies do not automatically follow working-tree edits. After a
+reviewed release is available, use the supported plugin update command for the
+installed source (`copilot plugin update auto-router` or
+`claude plugin update auto-router@auto-router-marketplace`) and restart the host.
+Do not patch installed cache files as the source of truth.
 
 ## Model Profiles
 

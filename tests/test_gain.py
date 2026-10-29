@@ -545,6 +545,191 @@ class TestDynamicProfileReport(unittest.TestCase):
         self.assertNotIn("Data Quality", buf.getvalue())
 
 
+class TestWriterAccounting(unittest.TestCase):
+    def _event(self, **overrides):
+        return {
+            "request_id": "writer-1",
+            "profile": "bulk-writer",
+            "operation": "generate",
+            "model": "claude-haiku-4-5",
+            "parent_model": "claude-opus-4.8",
+            "worker_backend": "copilot_cli",
+            "token_source": "estimated_characters",
+            "route_status": "worker",
+            "success": True,
+            "cache_hit": False,
+            "estimated_source_tokens": 1000,
+            "worker_input_tokens": 200,
+            "worker_output_tokens": 100,
+            "returned_summary_tokens": 700,
+            "candidate_tokens": 650,
+            "artifact_count": 2,
+            **overrides,
+        }
+
+    def _comparison(self, **overrides):
+        return {
+            "comparison_basis": "matched_generation",
+            "direct_input_tokens": 1000,
+            "direct_output_tokens": 200,
+            "parent_review_input_tokens": 100,
+            "parent_application_output_tokens": 100,
+            **overrides,
+        }
+
+    def _report(self, events):
+        return build_report(
+            events,
+            source_file=Path("metrics.jsonl"),
+            read_result=ReadResult(events, len(events), 0),
+            pricing=_make_pricing(),
+        )
+
+    def test_successful_generation_without_comparison_is_not_reader_savings(self):
+        event = self._event()
+        record = normalize_token_record(event)
+        report = self._report([event])
+
+        self.assertIsNone(record.direct_input_tokens)
+        self.assertIsNone(record.parent_review_input_tokens)
+        self.assertIsNone(record.primary_context_avoided)
+        self.assertIsNone(record.net_tokens_saved)
+        self.assertEqual(report["writer_usage"]["status"], "successful_generated")
+        self.assertIsNone(report["credits"]["credits_saved"])
+        self.assertEqual(report["credits"]["records_missing_generation_comparison"], 1)
+        self.assertEqual(report["credits"]["records_missing_model_pricing"], 0)
+        self.assertIsNone(report["tokens"]["net_tokens_saved"])
+        self.assertIsNone(report["by_profile"]["bulk-writer"]["primary_context_avoided"])
+        self.assertIsNone(report["by_operation"]["generate"]["net_savings_percent"])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            print_human_report(report)
+        self.assertIn("Writer savings: N/A", buf.getvalue())
+        self.assertIn("parent review/application tokens", buf.getvalue())
+        self.assertNotIn("Excluded from credits", buf.getvalue())
+
+    def test_generate_operation_also_requires_generation_evidence(self):
+        report = self._report([self._event(profile="custom-generator")])
+
+        self.assertIsNone(report["credits"]["credits_saved"])
+        self.assertIsNone(report["by_profile"]["custom-generator"]["net_tokens_saved"])
+        self.assertEqual(report["credits"]["records_missing_generation_comparison"], 1)
+
+    def test_writer_profile_without_operation_is_still_generation(self):
+        event = self._event()
+        del event["operation"]
+        report = self._report([event])
+
+        self.assertIsNone(report["tokens"]["primary_context_avoided"])
+        self.assertEqual(report["credits"]["records_missing_generation_comparison"], 1)
+
+    def test_matched_comparison_reports_positive_and_negative_savings(self):
+        for review_tokens, expected_routed, expected_saved in (
+            (100, 0.312, 0.688),
+            (3000, 1.762, -0.762),
+        ):
+            with self.subTest(review_tokens=review_tokens):
+                report = self._report([
+                    self._event(**self._comparison(parent_review_input_tokens=review_tokens))
+                ])
+                credits = report["credits"]
+                self.assertEqual(credits["records"], 1)
+                self.assertAlmostEqual(credits["direct_credits"], 1.0)
+                self.assertAlmostEqual(credits["routed_credits"], expected_routed)
+                self.assertAlmostEqual(credits["credits_saved"], expected_saved)
+                self.assertAlmostEqual(credits["savings_percent"], expected_saved * 100)
+                self.assertEqual(credits["records_missing_generation_comparison"], 0)
+                self.assertIsNone(report["tokens"]["net_tokens_saved"])
+
+    def test_missing_comparison_fields_are_not_defaulted_to_zero(self):
+        for field in self._comparison():
+            with self.subTest(field=field):
+                evidence = self._comparison()
+                del evidence[field]
+                report = self._report([self._event(**evidence)])
+                self.assertIsNone(report["credits"]["credits_saved"])
+                self.assertEqual(
+                    report["credits"]["records_missing_generation_comparison"], 1
+                )
+                self.assertEqual(report["credits"]["records_missing_model_pricing"], 0)
+
+    def test_invalid_comparison_values_and_unmatched_basis_are_rejected(self):
+        for value in (True, -1, float("nan"), float("inf"), "not measured"):
+            with self.subTest(value=value):
+                report = self._report([
+                    self._event(**self._comparison(direct_input_tokens=value))
+                ])
+                self.assertIsNone(report["credits"]["credits_saved"])
+                self.assertEqual(
+                    report["credits"]["records_missing_generation_comparison"], 1
+                )
+        report = self._report([
+            self._event(**self._comparison(comparison_basis="estimated_generation"))
+        ])
+        self.assertIsNone(report["credits"]["credits_saved"])
+
+    def test_explicit_zero_measurements_are_valid_comparison_evidence(self):
+        evidence = {
+            key: 0 if key != "comparison_basis" else value
+            for key, value in self._comparison().items()
+        }
+        report = self._report([self._event(**evidence)])
+
+        self.assertEqual(report["credits"]["records"], 1)
+        self.assertEqual(report["credits"]["direct_credits"], 0)
+        self.assertAlmostEqual(report["credits"]["credits_saved"], -0.012)
+        self.assertIsNone(report["credits"]["savings_percent"])
+
+    def test_missing_pricing_is_distinct_from_missing_generation_comparison(self):
+        for evidence, missing_baseline, missing_pricing in (
+            ({}, 1, 0),
+            (self._comparison(), 0, 1),
+        ):
+            with self.subTest(evidence=evidence):
+                report = self._report([self._event(model="unpriced-worker", **evidence)])
+                self.assertEqual(
+                    report["credits"]["records_missing_generation_comparison"],
+                    missing_baseline,
+                )
+                self.assertEqual(
+                    report["credits"]["records_missing_model_pricing"], missing_pricing
+                )
+                self.assertEqual(
+                    report["credits"]["unpriced_models"],
+                    ["unpriced-worker"] if missing_pricing else [],
+                )
+                self.assertIsNone(report["credits"]["credits_saved"])
+
+    def test_mixed_writer_does_not_change_reader_savings_or_cache_estimates(self):
+        reader = self._event(
+            request_id="reader-1", profile="bulk-reader", operation="read",
+            returned_summary_tokens=100,
+        )
+        reader_report = self._report([reader])
+        report = self._report([reader, self._event()])
+
+        for key in ("primary_context_avoided", "primary_reduction_percent",
+                    "net_tokens_saved", "net_savings_percent"):
+            self.assertEqual(report["tokens"][key], reader_report["tokens"][key])
+        for key in ("direct_credits", "routed_credits", "credits_saved", "savings_percent"):
+            self.assertEqual(report["credits"][key], reader_report["credits"][key])
+        self.assertEqual(
+            report["by_profile"]["bulk-reader"],
+            reader_report["by_profile"]["bulk-reader"],
+        )
+        self.assertIsNone(report["by_profile"]["bulk-writer"]["net_tokens_saved"])
+
+        cached_writer = self._event(
+            request_id="writer-cached", cache_hit=True,
+            worker_input_tokens=0, worker_output_tokens=0,
+        )
+        report = self._report([reader, self._event(), cached_writer])
+        self.assertEqual(report["cache"]["token_records"], 0)
+        self.assertIsNone(report["cache"]["cache_credits_saved"])
+        self.assertIsNone(report["cache"]["estimated_worker_tokens_avoided"])
+        self.assertEqual(report["writer_usage"]["cached_count"], 1)
+
+
 class TestRunReport(unittest.TestCase):
     def _run(self, events: list[dict], *arguments: str) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as directory:

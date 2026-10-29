@@ -226,7 +226,7 @@ def _expand_paths(paths: Sequence[Path]) -> tuple[Path, ...]:
 
 def _collect_file_context(path: Path) -> CollectedFileContext:
     normalized_path = str(path)
-    is_sensitive = _is_sensitive_path(path)
+    is_sensitive = is_sensitive_path(path)
     if is_sensitive:
         return CollectedFileContext(
             path=normalized_path,
@@ -276,7 +276,7 @@ def _approximate_tokens(size: int) -> int:
     return max(1, (size + APPROXIMATE_CHARS_PER_TOKEN - 1) // APPROXIMATE_CHARS_PER_TOKEN)
 
 
-def _is_sensitive_path(path: Path) -> bool:
+def is_sensitive_path(path: Path) -> bool:
     normalized = str(path).replace("\\", "/")
     return any(pattern.search(normalized) is not None for pattern in _SENSITIVE_PATH_PATTERNS)
 

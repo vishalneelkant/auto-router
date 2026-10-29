@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import sys
 from collections import defaultdict
@@ -45,8 +46,32 @@ class TokenRecord:
     parent_cache_read_tokens: float = 0
     parent_cache_write_tokens: float = 0
     parent_model_measured: bool = False
+    direct_input_tokens: float | None = None
+    direct_output_tokens: float | None = None
+    parent_review_input_tokens: float | None = None
+    parent_application_output_tokens: float | None = None
+    comparison_basis: str | None = None
+
     @property
-    def primary_context_avoided(self) -> float:
+    def is_generation(self) -> bool:
+        return self.profile == "bulk-writer" or self.operation == "generate"
+
+    @property
+    def has_generation_comparison(self) -> bool:
+        return self.comparison_basis == "matched_generation" and all(
+            value is not None and math.isfinite(value) and value >= 0
+            for value in (
+                self.direct_input_tokens,
+                self.direct_output_tokens,
+                self.parent_review_input_tokens,
+                self.parent_application_output_tokens,
+            )
+        )
+
+    @property
+    def primary_context_avoided(self) -> float | None:
+        if self.is_generation:
+            return None
         return max(self.source_tokens - self.returned_summary_tokens, 0)
 
     @property
@@ -58,7 +83,9 @@ class TokenRecord:
         return self.worker_processing_tokens + self.returned_summary_tokens
 
     @property
-    def net_tokens_saved(self) -> float:
+    def net_tokens_saved(self) -> float | None:
+        if self.is_generation:
+            return None
         return self.source_tokens - self.end_to_end_routed_tokens
 
 
@@ -169,6 +196,26 @@ def read_events(path: Path) -> list[dict[str, Any]]:
     return read_events_with_stats(path).events
 
 
+def _is_writer_event(event: dict[str, Any]) -> bool:
+    return (
+        event.get("profile") == "bulk-writer"
+        or event.get("route") == "bulk-writer"
+        or event.get("operation") == "generate"
+    )
+
+
+def _writer_lifecycle_snapshot(event: dict[str, Any]) -> dict[str, Any]:
+    return {
+        key: event[key]
+        for key in (
+            "request_id", "event_type", "profile", "route", "operation",
+            "route_status", "worker_backend", "success", "cache_hit", "validation_failed",
+            "fallback_used",
+        )
+        if key in event
+    }
+
+
 def merge_events(
     metrics_events: list[dict[str, Any]],
     telemetry_events: list[dict[str, Any]],
@@ -177,15 +224,29 @@ def merge_events(
 
     Metrics events carry token accounting; telemetry events carry operational
     metadata (duration_ms, fallback_used, retry counts). Merging both onto the
-    same row lets build_report() report cost and health together.
+    same row lets build_report() report cost and health together. Redacted writer
+    lifecycle snapshots retain recommendations/attempts/results without creating
+    additional token-accounting rows.
     """
     by_id: dict[str, dict[str, Any]] = {}
     no_id: list[dict[str, Any]] = []
+    writer_lifecycle: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+    for event in [*telemetry_events, *metrics_events]:
+        rid = event.get("request_id")
+        if rid:
+            writer_lifecycle[str(rid)].extend(event.get("_writer_lifecycle", []))
+            if _is_writer_event(event):
+                writer_lifecycle[str(rid)].append(_writer_lifecycle_snapshot(event))
 
     for event in telemetry_events:
         rid = event.get("request_id")
         if rid:
-            by_id[str(rid)] = dict(event)
+            if writer_lifecycle.get(str(rid)):
+                existing = by_id.setdefault(str(rid), {})
+                existing.update(event)
+            else:
+                by_id[str(rid)] = dict(event)
         else:
             no_id.append(event)
 
@@ -198,7 +259,82 @@ def merge_events(
         else:
             no_id.append(event)
 
+    for rid, lifecycle in writer_lifecycle.items():
+        if lifecycle:
+            by_id[rid]["_writer_lifecycle"] = lifecycle
+
     return list(by_id.values()) + no_id
+
+
+def _writer_usage(events: list[dict[str, Any]]) -> dict[str, Any]:
+    requests: dict[str, set[str]] = defaultdict(set)
+    for index, event in enumerate(events):
+        lifecycle = event.get("_writer_lifecycle", [])
+        observations = lifecycle if lifecycle else [event]
+        for observation in observations:
+            if not _is_writer_event(observation):
+                continue
+            rid = str(
+                observation.get("request_id") or event.get("request_id") or f"row:{index}"
+            )
+            states = requests[rid]
+            event_type = observation.get("event_type")
+            if event_type == "profile_recommendation":
+                states.add("recommended")
+                continue
+            if event_type == "route_attempt":
+                states.add("attempted")
+                continue
+            legacy_metrics = (
+                not event_type and normalize_token_record(event) is not None
+            )
+            if event_type != "route_result" and not legacy_metrics:
+                continue
+            states.add("attempted")
+            route_status = observation.get("route_status")
+            validation_failed = _boolean_field(observation, "validation_failed") is True
+            fallback = route_status == "fallback" or _boolean_field(
+                observation, "fallback_used"
+            ) is True
+            if validation_failed:
+                states.add("validation_failed")
+            if fallback or validation_failed:
+                states.add("fallback")
+            elif (
+                _boolean_field(observation, "success") is not False
+                and (route_status == "worker" or legacy_metrics)
+            ):
+                if _boolean_field(observation, "cache_hit") is True:
+                    states.add("cached")
+                else:
+                    states.add("generated")
+    for states in requests.values():
+        if "cached" in states:
+            states.discard("generated")
+    counts = {
+        "recommendation_count": sum("recommended" in states for states in requests.values()),
+        "attempted_count": sum("attempted" in states for states in requests.values()),
+        "successful_generated_count": sum("generated" in states for states in requests.values()),
+        "cached_count": sum("cached" in states for states in requests.values()),
+        "fallback_count": sum("fallback" in states for states in requests.values()),
+        "validation_failure_count": sum("validation_failed" in states for states in requests.values()),
+    }
+    if counts["successful_generated_count"]:
+        status = "successful_generated"
+        reason = "validated candidate generation observed; parent review/application not implied"
+    elif counts["cached_count"]:
+        status = "cached"
+        reason = "cached candidates reused; no new generation implied"
+    elif counts["attempted_count"]:
+        status = "attempted_or_fallback"
+        reason = "invocation observed without successful generated candidates"
+    elif counts["recommendation_count"]:
+        status = "recommended_only"
+        reason = "recommended only; no execution observed"
+    else:
+        status = "not_used"
+        reason = "not used in this window; no writer execution observed"
+    return {"status": status, "reason": reason, **counts}
 
 
 def _number_value(value: object) -> float | None:
@@ -470,6 +606,13 @@ def normalize_token_record(
         parent_cache_read_tokens=token_field("parent_cache_read_tokens"),
         parent_cache_write_tokens=token_field("parent_cache_write_tokens"),
         parent_model_measured=parent_model_measured,
+        direct_input_tokens=_first_number(event, "direct_input_tokens"),
+        direct_output_tokens=_first_number(event, "direct_output_tokens"),
+        parent_review_input_tokens=_first_number(event, "parent_review_input_tokens"),
+        parent_application_output_tokens=_first_number(
+            event, "parent_application_output_tokens"
+        ),
+        comparison_basis=event.get("comparison_basis"),
     )
 
 
@@ -480,6 +623,10 @@ def _diagnose_missing_fields(events: list[dict[str, Any]]) -> dict[str, int]:
         "missing_returned_summary_tokens": 0,
     }
     for event in events:
+        if _is_writer_event(event) and event.get("event_type") in {
+            "profile_recommendation", "route_attempt", "route_result"
+        } and _first_number(event, "estimated_source_tokens", "source_tokens") is None:
+            continue
         source = _first_number(event, "estimated_source_tokens", "source_tokens")
         if source is None:
             missing["missing_source_tokens"] += 1
@@ -532,10 +679,32 @@ def _credit_record(
     record: TokenRecord,
     pricing: PricingCatalog,
 ) -> dict[str, float | str | None] | None:
+    if record.is_generation and not record.has_generation_comparison:
+        return None
     worker_rates = pricing.get(record.model)
     parent_rates = pricing.get(record.parent_model)
     if worker_rates is None or parent_rates is None:
         return None
+
+    if record.is_generation:
+        direct = (
+            record.direct_input_tokens * parent_rates.input
+            + record.direct_output_tokens * parent_rates.output
+        ) / 1_000_000
+        routed = (
+            record.worker_input_tokens * worker_rates.input
+            + record.worker_output_tokens * worker_rates.output
+            + record.parent_review_input_tokens * parent_rates.input
+            + record.parent_application_output_tokens * parent_rates.output
+        ) / 1_000_000
+        return {
+            "worker_model": record.model,
+            "parent_model": record.parent_model,
+            "direct_credits": direct,
+            "routed_credits": routed,
+            "credits_saved": direct - routed,
+            "savings_percent": (direct - routed) / direct * 100 if direct else None,
+        }
 
     direct = (
         _priced_input_tokens(
@@ -586,21 +755,27 @@ def _token_totals(records: list[TokenRecord]) -> dict[str, float | int | None]:
     worker_input = sum(record.worker_input_tokens for record in records)
     worker_output = sum(record.worker_output_tokens for record in records)
     returned = sum(record.returned_summary_tokens for record in records)
-    primary_avoided = sum(record.primary_context_avoided for record in records)
+    compression_records = [record for record in records if not record.is_generation]
+    compression_source = sum(record.source_tokens for record in compression_records)
+    primary_avoided = sum(record.primary_context_avoided for record in compression_records)
     end_to_end = worker_input + worker_output + returned
-    net_saved = source - end_to_end
+    net_saved = sum(record.net_tokens_saved for record in compression_records)
     return {
         "records": len(records),
         "source_tokens": source,
         "worker_input_tokens": worker_input,
         "worker_output_tokens": worker_output,
         "returned_summary_tokens": returned,
-        "primary_context_avoided": primary_avoided,
-        "primary_reduction_percent": primary_avoided / source * 100 if source else None,
+        "primary_context_avoided": primary_avoided if compression_records else None,
+        "primary_reduction_percent": (
+            primary_avoided / compression_source * 100 if compression_source else None
+        ),
         "worker_processing_tokens": worker_input + worker_output,
         "end_to_end_routed_tokens": end_to_end,
-        "net_tokens_saved": net_saved,
-        "net_savings_percent": net_saved / source * 100 if source else None,
+        "net_tokens_saved": net_saved if compression_records else None,
+        "net_savings_percent": (
+            net_saved / compression_source * 100 if compression_source else None
+        ),
     }
 
 
@@ -677,6 +852,7 @@ def _build_core_report(
             parent_model_default=pricing.baseline_model if pricing else None,
         )) is not None
     ]
+    writer_usage = _writer_usage(events)
     success_count, success_samples = _count_boolean(
         events,
         "success",
@@ -712,9 +888,12 @@ def _build_core_report(
     average_duration_ms, duration_samples = _average_duration_ms(events)
 
     uncached_by_profile: dict[str, list[TokenRecord]] = defaultdict(list)
-    cached_records = [record for record in records if record.cache_hit is True]
+    cached_records = [
+        record for record in records
+        if record.cache_hit is True and not record.is_generation
+    ]
     for record in records:
-        if record.cache_hit is False:
+        if record.cache_hit is False and not record.is_generation:
             uncached_by_profile[record.profile].append(record)
     cache_estimates = []
     for record in cached_records:
@@ -733,10 +912,25 @@ def _build_core_report(
         for record in records
     ] if pricing is not None else []
     priced_records = [item for _, item in credit_records if item is not None]
+    missing_comparison = sum(
+        record.is_generation and not record.has_generation_comparison
+        for record in records
+    )
+    missing_pricing = sum(
+        (not record.is_generation or record.has_generation_comparison)
+        and (
+            pricing is None
+            or pricing.get(record.model) is None
+            or pricing.get(record.parent_model) is None
+        )
+        for record in records
+    )
     unpriced_models: set[str] = set()
     if pricing is not None:
         for record, priced in credit_records:
-            if priced is not None:
+            if priced is not None or (
+                record.is_generation and not record.has_generation_comparison
+            ):
                 continue
             if pricing.get(record.model) is None:
                 unpriced_models.add(record.model or "unknown worker model")
@@ -755,13 +949,15 @@ def _build_core_report(
             if priced_records and direct_credits
             else None
         ),
-        "records_missing_model_pricing": len(records) - len(priced_records),
+        "records_missing_model_pricing": missing_pricing,
+        "records_missing_generation_comparison": missing_comparison,
         "unpriced_models": sorted(unpriced_models),
         "unit": pricing.unit if pricing is not None else None,
     }
 
-    by_profile_credits: dict[str, dict[str, float | int | None]] = {}
-    for profile in sorted({record.profile for record in records}):
+    by_profile_credits: dict[str, dict[str, Any]] = {}
+    for profile in sorted({record.profile for record in records} | {"bulk-writer"}):
+        token_records = [record for record in records if record.profile == profile]
         profile_records = [
             (record, priced)
             for record, priced in credit_records
@@ -773,11 +969,15 @@ def _build_core_report(
         profile_saved = profile_direct - profile_routed
         profile_tokens = sum(
             record.worker_processing_tokens
-            for record, _ in profile_records
+            for record in token_records
+        )
+        profile_missing_comparison = sum(
+            record.is_generation and not record.has_generation_comparison
+            for record in token_records
         )
         by_profile_credits[profile] = {
-            "records": len(profile_records),
-            "source_tokens": sum(record.source_tokens for record, _ in profile_records),
+            "records": len(token_records),
+            "source_tokens": sum(record.source_tokens for record in token_records),
             "worker_processing_tokens": profile_tokens,
             "direct_credits": profile_direct if profile_priced else None,
             "routed_credits": profile_routed if profile_priced else None,
@@ -787,17 +987,36 @@ def _build_core_report(
                 if profile_priced and profile_direct
                 else None
             ),
+            "records_missing_generation_comparison": profile_missing_comparison,
+            "unavailable_reason": (
+                "matched generation baseline and parent review/application tokens are required"
+                if profile_missing_comparison
+                else "complete token measurements are required"
+                if not token_records and profile == "bulk-writer" and writer_usage["attempted_count"]
+                else "not used in this window"
+                if not token_records
+                else "model pricing is required"
+                if not profile_priced
+                else None
+            ),
         }
 
+    compression_records = [record for record in records if not record.is_generation]
     avg_source = (
-        sum(r.source_tokens for r in records) / len(records)
-        if records else 0.0
+        sum(r.source_tokens for r in compression_records) / len(compression_records)
+        if compression_records else 0.0
+    )
+    reader_fallback_count, _ = _count_boolean(
+        [event for event in events if not _is_writer_event(event)],
+        "fallback_used", "used_fallback", "fallback",
+        true_values={"fallback", "fallback_used", "used_fallback"},
+        false_values={"primary", "primary_only", "miss", "missed"},
     )
     effective_parent = parent_model or (pricing.baseline_model if pricing else None)
     parent_rates = pricing.get(effective_parent) if pricing else None
     estimated_fallback_cost = (
-        fallback_count * avg_source * parent_rates.input / 1_000_000
-        if parent_rates and fallback_count and avg_source
+        reader_fallback_count * avg_source * parent_rates.input / 1_000_000
+        if parent_rates and reader_fallback_count and avg_source
         else None
     )
 
@@ -833,6 +1052,7 @@ def _build_core_report(
             "duration_samples": duration_samples,
         },
         "tokens": _token_totals(records),
+        "writer_usage": writer_usage,
         "credits": credits_report,
         "credits_by_profile": by_profile_credits,
         "pricing": {
@@ -876,6 +1096,11 @@ def _build_core_report(
         "estimation": {
             "characters_per_token": 4,
             "is_exact_billing_or_quota": False,
+            "context_compression_scope": "reader and legacy records only; generation excluded",
+            "generation_comparison": (
+                "matched_generation plus direct input/output and parent review/application "
+                "tokens required; candidate transfer alone is not review/application evidence"
+            ),
         },
     }
 
@@ -987,6 +1212,15 @@ def print_human_report(report: dict[str, Any]) -> None:
         f"Total credits saved: {_format_credits(report['credits']['credits_saved'], signed=True)} "
         f"({_format_percent(report['credits']['savings_percent'])})"
     )
+    writer_usage = report["writer_usage"]
+    print(f"Bulk-writer usage: {writer_usage['status']} — {writer_usage['reason']}.")
+    missing_comparison = report["credits"].get("records_missing_generation_comparison", 0)
+    if missing_comparison:
+        print(
+            f"Writer savings: N/A for {missing_comparison} record(s): matched generation "
+            "baseline and parent review/application tokens are required "
+            "(comparison_basis=matched_generation)."
+        )
     tokens = report.get("tokens", {})
     net_tokens_saved = tokens.get("net_tokens_saved")
     if net_tokens_saved is not None:
@@ -1010,7 +1244,9 @@ def print_human_report(report: dict[str, Any]) -> None:
         "Tokens processed means worker input plus worker output. Cache-hit records "
         "are included in net token savings; estimated worker tokens avoided by "
         "cache are shown separately and are not added again. Direct credits "
-        "estimate the cost if the parent model handled the original input."
+        "estimate the cost if the parent model handled the original input. "
+        "Context avoidance and net token savings exclude generation records; "
+        "writer credit comparisons require matched generation evidence."
     )
 
     ops = report.get("operations", {})
@@ -1086,7 +1322,10 @@ def build_parser_for_report() -> argparse.ArgumentParser:
         "--telemetry-file",
         type=Path,
         default=None,
-        help="Path to telemetry.jsonl to merge with metrics by request_id.",
+        help=(
+            "Path to telemetry.jsonl to merge by request_id. With default metrics, "
+            "writer lifecycle events from default telemetry are included automatically."
+        ),
     )
     parser.add_argument(
         "--pricing-file",
@@ -1132,23 +1371,33 @@ def run_report(argv: Sequence[str] | None = None) -> int:
 
     events_file = args.metrics_file
     if not events_file.exists():
-        telemetry_file = default_telemetry_path()
+        telemetry_file = args.telemetry_file or default_telemetry_path()
         if telemetry_file.exists():
             events_file = telemetry_file
 
     read_result = read_events_with_stats(events_file)
 
     all_events = read_result.events
-    if args.telemetry_file and args.telemetry_file.exists():
-        telemetry_result = read_events_with_stats(args.telemetry_file)
-        all_events = merge_events(all_events, telemetry_result.events)
+    telemetry_file = args.telemetry_file
+    writer_only_telemetry = False
+    if telemetry_file is None and args.metrics_file == metrics_path():
+        telemetry_file = default_telemetry_path()
+        writer_only_telemetry = True
+    if (
+        telemetry_file is not None
+        and telemetry_file.exists()
+        and telemetry_file.resolve() != events_file.resolve()
+    ):
+        telemetry_result = read_events_with_stats(telemetry_file)
+        telemetry_events = telemetry_result.events
+        if writer_only_telemetry:
+            telemetry_events = [
+                event for event in telemetry_events if _is_writer_event(event)
+            ]
+        all_events = merge_events(all_events, telemetry_events)
         combined_non_empty = read_result.non_empty_lines + telemetry_result.non_empty_lines
         combined_malformed = read_result.malformed_lines + telemetry_result.malformed_lines
         read_result = ReadResult(all_events, combined_non_empty, combined_malformed)
-
-    if not all_events and not args.json:
-        print(f"No metrics recorded: {events_file}")
-        return 0
 
     events = filter_events(
         all_events,

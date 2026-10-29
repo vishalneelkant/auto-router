@@ -1,4 +1,4 @@
-"""Deterministic, host-native profile recommendations for delegated tasks."""
+"""Deterministic native-agent and advisory skill recommendations for tasks."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from .compat import env_value
 
 
 AUTO_SELECTION_ENABLED_ENV = "AUTO_ROUTER_AUTO_SELECTION_ENABLED"
+WRITER_SELECTION_ENABLED_ENV = "AUTO_ROUTER_WRITER_SELECTION_ENABLED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +25,7 @@ class ProfileRecommendation:
     tier: str
     profile_id: str
     reason: str
+    kind: str = "native-agent"
 
 
 _PROFILES: dict[str, dict[str, NativeProfile]] = {
@@ -97,25 +99,99 @@ _IMPLEMENTATION_TASK = re.compile(
     r"fix|rename|bump|upgrade|remove|delete|move|extract|address|apply|document)\b",
     re.IGNORECASE,
 )
+_WRITER_GENERATION_START = re.compile(
+    r"^\W*(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"
+    r"(?P<verb>generate|write|create|build|add|scaffold)\b",
+    re.IGNORECASE,
+)
+_WRITER_REPETITIVE = re.compile(
+    r"\b(?:boilerplate|repetitive|repeat(?:ed|ing)?|templates?|scaffold(?:s|ing)?)\b",
+    re.IGNORECASE,
+)
+_WRITER_REFERENCE_TEST = re.compile(
+    r"\btests?\b.*\b(?:matching|following|using)\s+(?:the\s+)?"
+    r"reference(?:\s+(?:code|implementation))?(?:['’]s)?\s+"
+    r"(?:style|patterns?)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_WRITER_EXCLUSIONS = re.compile(
+    r"\b(?:auth|authn|authz|oauth|secrets?|credentials?|permissions?|"
+    r"sensitive|private|pii|passwords?|tokens?|encryption|cryptograph\w*|"
+    r"secur\w*|risks?|unsafe|destructive|architect\w*|design|redesign\w*|"
+    r"migrat\w*|deploy\w*|production|"
+    r"troubleshoot\w*|investigat\w*|diagnos\w*|"
+    r"ambiguous|ambiguity|uncertain|clarify|low confidence|"
+    r"precise|surgical|exact|line[- ]by[- ]line|targeted edit|specific edit|"
+    r"edit|update|change|modify|refactor|fix|replace|remove|delete|"
+    r"run|execute|"
+    r"test\s+execution)\b",
+    re.IGNORECASE,
+)
 
 
-def auto_selection_enabled(value: str | None = None) -> bool:
-    """Return the feature-flag value, enabled by default."""
+def _selection_flag_enabled(value: str | None, *, name: str, default: bool) -> bool:
+    """Parse a selection flag using the shared boolean vocabulary."""
     if value is None:
-        return True
+        return default
     normalized = value.strip().lower()
     if normalized in {"1", "true", "yes", "on", "enabled"}:
         return True
     if normalized in {"0", "false", "no", "off", "disabled"}:
         return False
     raise ValueError(
-        f"{AUTO_SELECTION_ENABLED_ENV} must be a boolean value "
+        f"{name} must be a boolean value "
         "(true/false, 1/0, yes/no, on/off, or enabled/disabled)."
+    )
+
+
+def auto_selection_enabled(value: str | None = None) -> bool:
+    """Return the feature-flag value, enabled by default."""
+    return _selection_flag_enabled(
+        value, name=AUTO_SELECTION_ENABLED_ENV, default=True
     )
 
 
 def selection_enabled_from_environment() -> bool:
     return auto_selection_enabled(env_value(AUTO_SELECTION_ENABLED_ENV))
+
+
+def writer_selection_enabled_from_environment() -> bool:
+    """Return the opt-in writer trial flag, including legacy-name compatibility."""
+    return _selection_flag_enabled(
+        env_value(WRITER_SELECTION_ENABLED_ENV),
+        name=WRITER_SELECTION_ENABLED_ENV,
+        default=False,
+    )
+
+
+def is_writer_generation_intent(prompt: str) -> bool:
+    """Recognize conservative candidate-generation intent, not execution authority."""
+    normalized_prompt = prompt.strip()
+    generation = _WRITER_GENERATION_START.search(normalized_prompt)
+    if generation is None:
+        return False
+    if any(
+        pattern.search(normalized_prompt)
+        for pattern in (
+            _RISK_OR_DEBUG,
+            _EXPLICIT_MODEL,
+            _AMBIGUOUS,
+            _WRITER_EXCLUSIONS,
+        )
+    ):
+        return False
+    # Multiple candidate files alone are formatting scope, not deep reasoning.
+    # Inspect every signal so a multi-file mention cannot hide broader scope.
+    if any(
+        match.group().lower() not in {"multi-file", "multi file"}
+        for match in _DEEP_TASK.finditer(normalized_prompt)
+    ):
+        return False
+    return bool(
+        generation.group("verb").lower() == "scaffold"
+        or _WRITER_REPETITIVE.search(normalized_prompt)
+        or _WRITER_REFERENCE_TEST.search(normalized_prompt)
+    )
 
 
 def profile_for(host: str, tier: str) -> NativeProfile:
@@ -129,7 +205,9 @@ def profile_for(host: str, tier: str) -> NativeProfile:
         ) from exc
 
 
-def recommend_profile(prompt: str) -> ProfileRecommendation | None:
+def recommend_profile(
+    prompt: str, *, writer_enabled: bool | None = None
+) -> ProfileRecommendation | None:
     """Select only clear, low-risk task profiles; leave uncertain work to the host."""
     normalized_prompt = prompt.strip()
     if not normalized_prompt:
@@ -140,6 +218,16 @@ def recommend_profile(prompt: str) -> ProfileRecommendation | None:
         return None
     if _AMBIGUOUS.search(normalized_prompt):
         return None
+
+    if writer_enabled is None:
+        writer_enabled = writer_selection_enabled_from_environment()
+    if writer_enabled and is_writer_generation_intent(normalized_prompt):
+        return ProfileRecommendation(
+            "writer",
+            "bulk-writer",
+            "the request explicitly asks for repetitive or reference-style generation",
+            kind="skill",
+        )
 
     deep_task = _DEEP_TASK.search(normalized_prompt)
     if (
@@ -182,6 +270,22 @@ def recommend_profile(prompt: str) -> ProfileRecommendation | None:
 
 
 def format_profile_hint(host: str, recommendation: ProfileRecommendation) -> str:
+    """Format skill guidance separately from the existing native-agent hints."""
+    if recommendation.kind == "skill" and recommendation.profile_id == "bulk-writer":
+        backends = {"claude": "claude_code_cli", "copilot": "copilot_cli"}
+        try:
+            backend = backends[host.strip().lower()]
+        except KeyError as exc:
+            raise ValueError(f"Unsupported skill recommendation host: {host!r}.") from exc
+        return (
+            "Auto Router skill recommendation: bulk-writer. Consider the CLI-backed "
+            f"bulk-writer skill with worker backend {backend} for candidate-only output. "
+            "The parent must first gather real, existing reference files and confirm "
+            "scope and policy context gates, including risk and input budgets; "
+            "this recommendation does not authorize execution. The parent reviews "
+            "candidates, applies approved changes, and runs relevant tests. Respect "
+            "user model choices; do not force model overrides."
+        )
     profile = profile_for(host, recommendation.tier)
     return (
         f"Auto Router profile recommendation: {profile.agent_name}. If delegating, "

@@ -15,6 +15,7 @@ from .contracts import (
     RouteRequest,
 )
 from .registry import CapabilityRegistry
+from .selection import is_writer_generation_intent
 
 
 _RISK_ORDER = {
@@ -35,15 +36,6 @@ _GRAPH_KEYWORDS = (
     "review analysis",
     "relationship",
     "flow",
-)
-_REPETITIVE_KEYWORDS = (
-    "boilerplate",
-    "repeat",
-    "repetitive",
-    "predictable",
-    "template",
-    "scaffold",
-    "generated",
 )
 _DEBUG_KEYWORDS = (
     "debug",
@@ -306,7 +298,18 @@ class DeterministicPolicyRouter:
             return None
         if not request.references:
             return None
-        if not self._matches_any_keyword(request, _REPETITIVE_KEYWORDS):
+        writer_intent = " ".join(
+            part
+            for part in (
+                request.intent,
+                request.expected_output,
+                " ".join(
+                    value for value in request.payload.values() if isinstance(value, str)
+                ),
+            )
+            if part
+        )
+        if not is_writer_generation_intent(writer_intent):
             return None
 
         capability = self._get_capability("bulk-writer")

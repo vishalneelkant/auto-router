@@ -152,6 +152,47 @@ class PolicyRoutingTests(unittest.TestCase):
 
         self.assertEqual(decision.capability.name, "bulk-writer")
 
+    def test_documented_reference_style_generation_routes_to_writer(self):
+        request = self._request(
+            Operation.GENERATE,
+            Risk.LOW,
+            file_count=1,
+            line_count=24,
+            token_count=180,
+            references=("src/reference.py:12",),
+            intent="Generate a test matching the reference style",
+        )
+        self.assertEqual(self.router.route(request).capability.name, "bulk-writer")
+
+    def test_writer_requires_references_and_does_not_execute_tests_or_edits(self):
+        for operation, references in (
+            (Operation.GENERATE, ()),
+            (Operation.TEST, ("src/reference.py:12",)),
+            (Operation.EDIT, ("src/reference.py:12",)),
+        ):
+            with self.subTest(operation=operation):
+                request = self._request(
+                    operation,
+                    Risk.LOW,
+                    file_count=1,
+                    line_count=24,
+                    token_count=180,
+                    references=references,
+                    intent="Generate repetitive boilerplate from this reference",
+                )
+                self.assertNotEqual(
+                    self.router.route(request).capability.name, "bulk-writer"
+                )
+
+    def test_writer_rejects_architectural_generation_even_with_small_references(self):
+        request = self._request(
+            Operation.GENERATE, Risk.LOW,
+            file_count=1, line_count=24, token_count=180,
+            references=("src/reference.py:12",),
+            intent="Generate repetitive boilerplate for a system-wide concurrency redesign across the repository",
+        )
+        self.assertNotEqual(self.router.route(request).capability.name, "bulk-writer")
+
     def test_routes_structural_analysis_to_knowledge_graph(self):
         request = self._request(
             Operation.SEARCH,

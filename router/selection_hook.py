@@ -1,15 +1,18 @@
-"""Adapters for adding profile guidance to native host prompt hooks."""
+"""Adapters for adding native-profile or skill guidance to host prompt hooks."""
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from . import prompt_context
 from .parent_model import normalize_model
 from .selection import format_profile_hint, recommend_profile
+from .telemetry import record_event
 
 
 _HINT_MARKER = "Auto Router profile recommendation:"
+_SKILL_HINT_MARKER = "Auto Router skill recommendation:"
 
 
 def process_prompt_event(
@@ -32,7 +35,7 @@ def process_prompt_event(
 
     if not isinstance(prompt, str) or not prompt.strip():
         return {}
-    if _HINT_MARKER in prompt:
+    if _HINT_MARKER in prompt or _SKILL_HINT_MARKER in prompt:
         return {}
 
     prompt_context.save(
@@ -48,6 +51,21 @@ def process_prompt_event(
         return {}
 
     hint = format_profile_hint(normalized_host, recommendation)
+    if recommendation.kind == "skill" and recommendation.profile_id == "bulk-writer":
+        request_id = uuid.uuid4().hex
+        worker_backend = (
+            "claude_code_cli" if normalized_host == "claude" else "copilot_cli"
+        )
+        record_event(
+            "profile_recommendation",
+            profile="bulk-writer",
+            worker_backend=worker_backend,
+            request_id=request_id,
+            host=normalized_host,
+        )
+        hint = (
+            f"{hint} Pass --request-id {request_id} when invoking the skill wrapper."
+        )
     if normalized_host == "claude":
         return {
             "hookSpecificOutput": {
