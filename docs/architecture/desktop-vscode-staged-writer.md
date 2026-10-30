@@ -25,7 +25,7 @@ generation pipeline, and do not treat Claude Desktop as a single runtime.
 | Claude Desktop, local Code tab | Existing Claude plugin plus proposed writer MCP server | Skill or explicit tool call; existing Claude prompt hook may advise | Plugin architecture supported; local hook payloads pass; real UI generation unverified |
 | Claude Desktop, Chat | Separate local MCP desktop extension, distributed as `.mcpb`; optional companion skill | Parent explicitly selects tools/skill | Officially supported integration mechanism; extension/server not implemented or installed |
 | Claude Desktop, Cowork | Separate assessment of session-local tools, workspace and execution host | Not included initially | Local MCP depends on the session running on the computer; unvalidated |
-| VS Code, current Copilot harness, local workspace | Agent Plugins 1.0 package with portable MCP configuration and Copilot-specific hooks | Skill or explicit tool call; hooks are advisory | Official plugin support; current package has gaps; GUI discovery/execution unverified |
+| VS Code, current Copilot harness, local workspace | Agent Plugins 1.0 package with portable MCP configuration and Copilot-specific hooks | Skill or explicit tool call; hooks are advisory | Graph packaging and quoted hooks provided; writer MCP absent; GUI discovery/execution unverified |
 | VS Code, older Local harness | Separate legacy adapter if later required | Not included initially | Do not assume its payload/output schema matches the shared Copilot harness |
 | Remote SSH, WSL, containers, cloud sessions | Install and authorize service/backend in the actual execution environment | Not included initially | Local Windows paths, credentials and plugin installs do not establish remote support |
 
@@ -47,9 +47,9 @@ profile/harness, that its MCP servers connect, or that a task uses its tools.
 | Path validation | Existing containment, sensitive-path and collision checks | Authorized workspace handles, publication-time file identity/race handling |
 | Application | Session prototype demonstrates hash checks and exclusive creation | Production approval channel, durable receipts, recovery and replay handling |
 | Claude plugin | `.claude-plugin\plugin.json`, `hooks\hooks.json`, `.mcp.json` | Writer MCP server; separate Desktop Chat extension |
-| Copilot plugin | Canonical root `plugin.json`, `com.github.copilot` hooks/agents | Portable root `mcp.json`; current root `mcpServers` field is not the documented portable declaration |
+| Copilot plugin | Canonical root `plugin.json`, portable root `mcp.json`, `com.github.copilot` hooks/agents | Writer MCP registration and actual GUI certification |
 | MCP integration | Existing graph server declarations | Graph tools are not writer prepare/review/apply tools |
-| Hook commands | Existing host-specific payload adapters | Copilot command paths are unquoted and split when the plugin root contains spaces |
+| Hook commands | Existing host-specific payload adapters and quoted Copilot shell script paths | Actual GUI hook execution evidence |
 | Accounting | Generation-specific reporting and worker lifecycle | Complete parent handoff/review/repair and host usage attribution |
 
 Core evidence:
@@ -59,7 +59,7 @@ Core evidence:
 - `router\selection_hook.py`: Claude additional context and Copilot transformed-prompt adapters.
 - `scripts\check_file_size.py` and `scripts\check_file_size_claude.py`: separate read-hook payload contracts.
 - `plugin.json`, `.claude-plugin\plugin.json`, `.mcp.json`,
-  `.copilot.mcp.json`, and `com.github.copilot\hooks\hooks.json`: current packaging.
+  `mcp.json`, and `com.github.copilot\hooks\hooks.json`: current packaging.
 
 The session prototype is not a shipped authorization mechanism. Its orchestration
 turns a review result into `approved=True`; a caller-supplied boolean alone does
@@ -184,11 +184,14 @@ inputs conflict. Reconcile uncertain publication instead of blindly rerunning it
 
 ### VS Code Copilot
 
-Add portable root `mcp.json` using the Agent Plugins MCP schema and typed stdio
-server definitions. Keep Copilot-specific hooks/agents under
-`com.github.copilot`. Preserve graph-server functionality as a separate server.
-Validate supported Copilot CLI versions before changing legacy discovery; avoid
-starting duplicate servers from overlapping declarations.
+The portable root `mcp.json` now uses the Agent Plugins MCP schema with a typed
+stdio graph server. Add the proposed writer server there without replacing the
+graph entry. Copilot-specific hooks/agents remain under `com.github.copilot`.
+The unsupported root manifest `mcpServers` field and its obsolete Copilot-only
+config have been removed; Claude retains `.mcp.json`. Preserve supported CLI
+discovery and avoid duplicate registrations. Pass the intended workspace's
+absolute `repo_root` to graph tools rather than relying on the portable server's
+default plugin-directory working directory.
 
 Use `${PLUGIN_ROOT}` for packaged files and `${PLUGIN_DATA}` for persistent
 writable state where provided by this format. Quote shell command paths or use a
@@ -258,8 +261,9 @@ Neither platform support nor artifact staging changes this quality/cost gate.
 
 ## Validation evidence and acceptance gates
 
-Local validation used synthetic, non-sensitive fixtures and no generation calls.
-It did not launch a Desktop or VS Code chat session.
+The original architecture validation used synthetic, non-sensitive fixtures and
+no generation calls. It did not launch a Desktop or VS Code chat session. The
+following table records those historical probes, not the current package state.
 
 | Check | Result | What it establishes |
 |---|---|---|
@@ -271,6 +275,24 @@ It did not launch a Desktop or VS Code chat session.
 | Two prompt-adapter probes | Passed | Direct script output has expected Copilot/Claude shape |
 | Three Copilot and one Claude bounded-read probes | Passed | Synthetic native payloads preserve bounded reads; no routed-read success implied |
 | Existing hook/selection/manifest tests | 28 passed | Current covered code behavior, not GUI certification or portable MCP discovery |
+
+Subsequent graph-packaging remediation adds root `mcp.json` with one typed stdio
+entry and quotes both Copilot shell hook paths. The local Windows regression run
+completed 221 unit tests successfully (one skipped), including actual declared
+PowerShell hook commands under a temporary path containing spaces, and all 37
+offline evaluations passed. Child-process guards assert that these hook probes
+do not launch workers. The Linux/Windows CI matrix is configured; its hosted
+results are not established by this local run.
+
+VS Code 1.144.0 and Copilot CLI 1.0.105 were observed during remediation.
+In a subsequent guided actual-GUI check, the user confirmed the local working
+copy is listed and enabled, with one `code-review-graph` entry attributed to
+that plugin. These are user observations, not automated UI certification:
+Windows accessibility exposed no inspectable plugin controls. Hook discovery
+could not be inspected; GUI graph invocation and hook execution remain
+unverified. Existing graph availability in an unrelated session is not proof
+of portable plugin execution. The README contains the limited no-worker smoke
+checklist. No live worker or writer-service certification is claimed.
 
 The prompt probes enabled writer recommendations only inside disposable child
 environments. Installed settings and defaults were not changed.
@@ -298,8 +320,9 @@ Before calling a host supported, require all of the following:
    and safe one-new-file publisher over existing generation/validation.
 2. Add the local MCP facade, capability/auth preflight, subprocess isolation and
    complete phase ledger; preserve legacy CLI behavior.
-3. Add portable VS Code MCP packaging and path-safe hooks, and the separate
-   Desktop extension/Claude Code declarations.
+3. Extend the existing portable VS Code MCP packaging with the writer server,
+   retaining path-safe hooks, and add the separate Desktop extension/Claude Code
+   writer declarations.
 4. Execute the per-host acceptance matrix above. Keep the feature experimental
    until actual GUI operation, approval behavior and quality/cost gates pass.
 

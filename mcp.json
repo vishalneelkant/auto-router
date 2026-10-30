@@ -1,6 +1,8 @@
 {
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
     "code-review-graph": {
+      "type": "stdio",
       "command": "python",
       "args": ["${PLUGIN_ROOT}/scripts/run_graph_server.py"]
     }

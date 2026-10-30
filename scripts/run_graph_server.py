@@ -34,7 +34,23 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    return subprocess.call(command)
+    try:
+        return_code = subprocess.call(command)
+    except OSError as exc:
+        print(
+            f"code-review-graph MCP server could not start via {command[0]}: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+    if return_code != 0:
+        print(
+            f"code-review-graph MCP server exited unsuccessfully via {command[0]} "
+            f"(exit code {return_code}). Graph tools are unavailable; check the "
+            "server diagnostics above.",
+            file=sys.stderr,
+        )
+        return return_code if return_code > 0 else 1
+    return 0
 
 
 if __name__ == "__main__":

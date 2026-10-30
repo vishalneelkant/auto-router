@@ -9,6 +9,12 @@ review, application, and verification.
 
 ## Release highlights
 
+**Release 0.3.1** adds portable graph MCP packaging for current Copilot clients,
+path-safe Copilot hooks, explicit graph-launch failure diagnostics, and
+Windows/Linux regression coverage. GUI plugin/MCP discovery is user-confirmed;
+actual GUI tool and hook execution remain unverified. Claude's separate MCP
+configuration and the uvx/pipx graph-launch fallback are preserved.
+
 **Release 0.3.0** adds opt-in bulk-writer recommendations for both hosts, validated
 multi-file candidate batches, and writer lifecycle reporting with evidence-gated
 savings. Automatic writer recommendations remain disabled by default; generated
@@ -31,7 +37,7 @@ files still require parent review, application, and verification.
 | Claude Code CLI | Released target; requires authenticated `claude`, Python, and PyYAML |
 | Claude Desktop, local Code | Platform can load plugin hooks/agents/MCP; standalone worker CLI, Python/PATH, and authentication are still required. Real Desktop GUI end-to-end operation is not certified |
 | Claude Desktop, Chat | Ignores plugin hooks, native agents, and plugin-bundled local command MCP. A separate local `.mcpb` writer extension is proposed, not shipped |
-| VS Code, current Copilot harness | Officially supports agent plugins and CLI-installed plugin discovery. This plugin's read aliases are experimental; real GUI execution is unvalidated, portable root `mcp.json` is missing, and unquoted hook paths fail with spaces |
+| VS Code, current Copilot harness | Portable root `mcp.json` and quoted hook paths are provided. Windows spaced-path hook execution has offline coverage; actual GUI discovery/execution and read aliases remain unvalidated |
 | VS Code, older Local harness | Different payload contracts; not supported by the current adapters |
 | Cowork, remote, cloud, WSL, containers | Conditional/unvalidated; local installation and authentication do not establish support in another execution environment |
 
@@ -66,7 +72,15 @@ GUI sign-in alone does not establish standalone CLI authentication. See the
 for host-level capabilities; the support table above describes this plugin's
 validation limits.
 
-- Optional: the bundled `code-review-graph` MCP server starts through `scripts/run_graph_server.py` (`.mcp.json` for Claude Code, `.copilot.mcp.json` for Copilot CLI). It reuses a `code-review-graph` already on your `PATH`; otherwise it runs the pinned `code-review-graph==2.3.9` via `uvx` (or `pipx run`). With neither [`uv`](https://docs.astral.sh/uv/) nor an existing install the plugin still works; knowledge-graph routes use their primary-model fallback. Run `code-review-graph build` once in a repository to build its graph.
+- Optional: the bundled `code-review-graph` MCP server starts through `scripts/run_graph_server.py` (`.mcp.json` for Claude Code, portable root `mcp.json` for current Copilot clients). It reuses a `code-review-graph` already on your `PATH`; otherwise it runs the pinned `code-review-graph==2.3.9` via `uvx` (or `pipx run`). With neither [`uv`](https://docs.astral.sh/uv/) nor an existing install the plugin still works; knowledge-graph routes use their primary-model fallback. Run `code-review-graph build` once in a repository to build its graph. Pass the intended workspace's absolute `repo_root` when calling graph tools: portable servers default to the plugin directory, not necessarily your workspace. Refresh the graph after source changes before relying on its results.
+
+If no graph executable or installer is available, a process cannot start, or the
+server exits unsuccessfully, the graph launcher returns a nonzero status and
+explicit diagnostics on stderr. It does not report successful graph startup or
+write fallback output to MCP stdout. Only the graph server is unavailable;
+other plugin features remain usable, and routing's existing primary-model
+fallback is unchanged. This startup check does not require an existing
+repository graph database; build/update that graph separately before querying.
 
 ## Install
 
@@ -113,9 +127,40 @@ VS Code's current Copilot harness supports agent plugins and discovers plugins
 installed by Copilot CLI. The read adapter accepts `read_file` and `readFile`
 with `filePath`, `startLine`, and `endLine`; this compatibility has fixture
 coverage only, not live GUI validation. Worker failure allows the original read.
-Discovery does not certify activation or MCP connectivity. The missing portable
-root `mcp.json` and unquoted hook paths are current packaging gaps; installing
-under a path without spaces does not by itself establish full support.
+Discovery does not certify activation or MCP connectivity. Root `mcp.json`
+provides one typed stdio graph server, and both Copilot shell hooks quote script
+paths. Copilot clients use fixed Agent Plugins discovery rather than a root
+manifest `mcpServers` field; Claude keeps its separate configuration. Older
+Copilot versions without Agent Plugins support are not newly certified by these
+changes.
+
+For a working-copy smoke test, use **Chat: Install Plugin from Source** in VS
+Code and select the local plugin folder. Review installation, trust and reload
+prompts yourself; do not copy files into an installed plugin cache. A CLI
+`plugin update` fetches the installed source and does not establish that local,
+uncommitted changes are active.
+
+Before reporting limited GUI certification:
+
+1. Select the **Copilot** session target. In Agent Customizations, verify the
+   active plugin source and only one enabled Auto Router copy.
+2. Confirm one `userPromptTransformed` and one `preToolUse` hook from that copy.
+   Check for additional user/workspace hook registrations before enabling more.
+3. Inspect the GUI MCP server source and confirm one plugin graph registration.
+   Invoke `list_graph_stats_tool` with the workspace's absolute `repo_root`;
+   a result from a previously configured server is not proof of plugin discovery.
+4. In a fresh chat, request a small summary without delegation and a bounded
+   file read. Confirm the prompt transformation and allowed read in host hook
+   diagnostics, not only synthetic script output. Do not trigger a bulk worker.
+
+Current local evidence: Windows PowerShell spaced-path hook execution passes
+offline tests. In a guided actual-GUI check, the user confirmed Auto Router is
+listed and enabled from the local working copy and one `code-review-graph`
+entry is attributed to that source. This is user-observed discovery evidence,
+not automated UI certification. Hook discovery could not be inspected; GUI MCP
+invocation and hook execution remain unverified. Live worker generation is
+outside this smoke test; these checks do not certify full VS Code worker
+support or the proposed writer service.
 
 ### Claude Code: persistent user install
 
@@ -558,7 +603,7 @@ concurrency, and metrics controls are described in their sections.
 | Validated read summary replaced a read | Use the summary and targeted line reads; do not retry the same full-file read |
 | Writer falls back | Check references, risk, generation-only scope, exact targets, and independent input/output bounds |
 | PowerShell blocks a wrapper | Use the per-invocation `-ExecutionPolicy Bypass -File` example, not a persistent policy change |
-| GUI plugin discovery or hooks fail | Consult the support matrix; space-containing Copilot hook paths and portable MCP packaging are known gaps |
+| GUI plugin discovery or hooks fail | Check active harness, plugin source, duplicate registrations, runtime PATH and host diagnostics using the smoke checklist; portable packaging does not establish actual GUI certification |
 | Gain shows N/A or unpriced models | Supply known accounting metadata/pricing; missing evidence is not zero cost |
 
 ## Model Profiles
@@ -593,7 +638,12 @@ python -m unittest discover -s tests -p "test_*.py"
 python .\evals\run_evals.py --quiet
 ```
 
-The tests mock worker subprocess execution for both backends. They do not consume CLI quota or send source files to an external API.
+Worker tests mock subprocess execution for both backends. The hook-command
+regression test runs real scripts through PowerShell on Windows or Bash on
+Linux from a temporary plugin path containing spaces, with a child-process
+guard that fails the test on attempted worker execution. These tests do not
+consume CLI quota or send source files to an external API. CI runs the suite on
+both Windows and Linux; configuring a job is not evidence that it has run.
 
 The offline evaluation also checks profile selection and host mappings,
 high-risk/debug/ambiguous fallback, explicit model overrides, opt-out behavior,
