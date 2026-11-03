@@ -2,5 +2,10 @@
   "name": "auto-router",
   "version": "0.3.1",
   "description": "Context-aware routing for Claude Code reads and worker execution",
+  "author": {
+    "name": "Vishal-Neelkanth_teradata",
+    "url": "https://github.com/Vishal-Neelkanth_teradata"
+  },
+  "repository": "https://github.com/Vishal-Neelkanth_teradata/auto-router",
   "mcpServers": "./.mcp.json"
 }

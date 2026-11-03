@@ -41,6 +41,18 @@ files still require parent review, application, and verification.
 | VS Code, older Local harness | Different payload contracts; not supported by the current adapters |
 | Cowork, remote, cloud, WSL, containers | Conditional/unvalidated; local installation and authentication do not establish support in another execution environment |
 
+### Claude plugin security-scan caution
+
+The caution banner is a **Warn** scan result, not a plugin-format compatibility
+failure or a finding that the plugin is malicious. Claude says Warn means it
+could not fully verify the uploaded content; it is not guaranteed to disappear
+after metadata or code changes. This plugin intentionally includes hooks that
+run local Python commands and a local graph MCP server. Eligible full-file reads
+may also be handed to the authenticated Claude Code worker CLI. Review these
+behaviors and the source before enabling the plugin. A Chat-only package without
+hooks or the local MCP server would have fewer automatic capabilities, but would
+not provide Auto Router's read-routing or graph features.
+
 The configured MCP integration exposes the graph server, not writer tools.
 There is no released writer artifact store, approval/receipt core, Desktop
 extension, or artifact-by-reference application API. See the

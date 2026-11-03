@@ -1,6 +1,9 @@
 {
   "name": "auto-router-marketplace",
   "owner": { "name": "Vishal-Neelkanth_teradata" },
+  "metadata": {
+    "description": "Context-aware routing tools for GitHub Copilot CLI and Claude Code."
+  },
   "plugins": [
     {
       "name": "auto-router",
