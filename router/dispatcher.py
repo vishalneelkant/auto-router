@@ -93,7 +93,12 @@ class DispatchedPayload:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="auto-router")
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    parser.add_argument(
+        "--gains",
+        action="store_true",
+        help="Launch the local router savings dashboard.",
+    )
+    subparsers = parser.add_subparsers(dest="command")
 
     for command in ("route", "execute"):
         command_parser = subparsers.add_parser(command)
@@ -2281,6 +2286,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     try:
         namespace = parser.parse_args(effective_argv)
+        if namespace.gains:
+            if namespace.command is not None:
+                parser.error("--gains cannot be combined with a command.")
+            from .dashboard import run_dashboard
+
+            return run_dashboard()
+        if namespace.command is None:
+            parser.error("a command is required unless --gains is specified.")
         request = build_request_from_cli(namespace)
         dispatcher = _build_dispatcher_from_namespace(namespace)
         if namespace.command == "route":

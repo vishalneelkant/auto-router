@@ -1365,22 +1365,29 @@ def build_parser_for_report() -> argparse.ArgumentParser:
     return parser
 
 
-def run_report(argv: Sequence[str] | None = None) -> int:
-    parser = build_parser_for_report()
-    args = parser.parse_args(list(argv) if argv is not None else sys.argv[1:])
-
-    events_file = args.metrics_file
+def build_report_from_files(
+    *,
+    metrics_file: Path | None = None,
+    telemetry_file: Path | None = None,
+    pricing_file: Path = DEFAULT_PRICING_FILE,
+    parent_model: str | None = None,
+    profile: str | None = None,
+    since: dt.datetime | None = None,
+    until: dt.datetime | None = None,
+    group_by: str | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    configured_metrics_file = metrics_file or metrics_path()
+    events_file = configured_metrics_file
     if not events_file.exists():
-        telemetry_file = args.telemetry_file or default_telemetry_path()
-        if telemetry_file.exists():
-            events_file = telemetry_file
+        fallback_telemetry_file = telemetry_file or default_telemetry_path()
+        if fallback_telemetry_file.exists():
+            events_file = fallback_telemetry_file
 
     read_result = read_events_with_stats(events_file)
 
     all_events = read_result.events
-    telemetry_file = args.telemetry_file
     writer_only_telemetry = False
-    if telemetry_file is None and args.metrics_file == metrics_path():
+    if telemetry_file is None and configured_metrics_file == metrics_path():
         telemetry_file = default_telemetry_path()
         writer_only_telemetry = True
     if (
@@ -1401,15 +1408,16 @@ def run_report(argv: Sequence[str] | None = None) -> int:
 
     events = filter_events(
         all_events,
-        profile=args.profile,
-        since=args.since,
-        until=args.until,
+        profile=profile,
+        since=since,
+        until=until,
     )
 
+    warnings: list[str] = []
     try:
-        pricing = load_pricing(args.pricing_file)
+        pricing = load_pricing(pricing_file)
     except ValueError as exc:
-        print(f"Warning: {exc}", file=sys.stderr)
+        warnings.append(str(exc))
         pricing = None
 
     report = build_report(
@@ -1417,10 +1425,28 @@ def run_report(argv: Sequence[str] | None = None) -> int:
         source_file=events_file,
         read_result=read_result,
         pricing=pricing,
+        parent_model=parent_model,
+        until=until,
+        group_by=group_by,
+    )
+    return report, warnings
+
+
+def run_report(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser_for_report()
+    args = parser.parse_args(list(argv) if argv is not None else sys.argv[1:])
+    report, warnings = build_report_from_files(
+        metrics_file=args.metrics_file,
+        telemetry_file=args.telemetry_file,
+        pricing_file=args.pricing_file,
         parent_model=args.parent_model,
+        profile=args.profile,
+        since=args.since,
         until=args.until,
         group_by=args.group_by,
     )
+    for warning in warnings:
+        print(f"Warning: {warning}", file=sys.stderr)
 
     if args.json:
         output = json.dumps(report, indent=2, sort_keys=True)
@@ -1457,6 +1483,7 @@ __all__ = [
     "filter_events",
     "normalize_token_record",
     "build_report",
+    "build_report_from_files",
     "print_human_report",
     "build_parser_for_report",
     "run_report",
