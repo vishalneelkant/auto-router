@@ -12,6 +12,10 @@ else:
     from router.dispatcher import main
 
 
-if __name__ == "__main__":  # pragma: no cover - module entrypoint
+def console_main() -> int:
     configure_utf8_stdio()
-    raise SystemExit(main())
+    return main()
+
+
+if __name__ == "__main__":  # pragma: no cover - module entrypoint
+    raise SystemExit(console_main())

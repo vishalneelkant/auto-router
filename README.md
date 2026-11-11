@@ -678,6 +678,23 @@ Override the location for a session or test:
 $env:AUTO_ROUTER_METRICS_FILE = "$PWD\router-metrics.jsonl"
 ```
 
+### Savings dashboard
+
+Install the standalone `auto-router` command from the repository root in the
+Python environment you use for the router:
+
+```powershell
+python -m pip install .
+auto-router --gains
+```
+
+The command opens a browser-based dashboard for all recorded history and serves
+it on `127.0.0.1` only. Keep the terminal process running while using the page;
+press `Ctrl+C` or close the terminal to stop the server. The page refreshes its
+data every 10 minutes and also has a manual refresh button. It graphs estimated
+USD savings over time using 1 credit = $1. These values are estimates based on
+configured model rates, not verified or invoiced billing.
+
 View an `rtk gain`-style summary:
 
 ```powershell

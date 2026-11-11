@@ -50,6 +50,24 @@ On Windows PowerShell, use the native entry point:
 
 The report reads from `~/.auto-router/metrics.jsonl`, which is written automatically on every successful worker call. No configuration is required — the file exists as soon as the plugin has been used.
 
+**Savings dashboard:**
+
+Install the standalone `auto-router` command from the repository root and launch
+the local browser dashboard:
+
+```powershell
+python -m pip install .
+auto-router --gains
+```
+
+The dashboard shows all recorded history by default, serves on loopback only,
+and refreshes its data every 10 minutes. Leave the terminal process running
+while viewing the page; press `Ctrl+C` or close the terminal to stop it. USD
+values use 1 credit = $1 and are estimates from configured model rates, not
+verified or invoiced billing. Missing metrics, unpriced models, and incomplete
+token data are reported as data-quality warnings rather than treated as zero
+savings.
+
 **Report sections explained:**
 
 - **Profile table** — Credits saved per plugin profile (`bulk-reader`, `bulk-writer`). "Direct credits" is what you would have paid sending the source files straight to the primary model. "Routed credits" is the actual cost through the worker. The difference is your saving.
