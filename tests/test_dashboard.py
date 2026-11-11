@@ -1,17 +1,15 @@
 from __future__ import annotations
 
-import http.client
 import json
 import tempfile
-import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from router import cli as cli_module
 from router.dashboard import (
-    REFRESH_INTERVAL_SECONDS,
-    create_dashboard_server,
+    STATIC_DASHBOARD_FILE,
+    USD_PER_CREDIT,
     dashboard_payload,
     run_dashboard,
 )
@@ -23,7 +21,9 @@ class DashboardTests(unittest.TestCase):
         calls: list[str] = []
         with (
             mock.patch.object(
-                cli_module, "configure_utf8_stdio", side_effect=lambda: calls.append("utf8")
+                cli_module,
+                "configure_utf8_stdio",
+                side_effect=lambda: calls.append("utf8"),
             ),
             mock.patch.object(
                 cli_module, "main", side_effect=lambda: calls.append("dispatch") or 0
@@ -56,7 +56,12 @@ models:
         )
         return pricing_file
 
-    def _event(self, *, model: str = "worker-model", timestamp: str = "2024-01-02T00:00:00Z") -> dict:
+    def _event(
+        self,
+        *,
+        model: str = "worker-model",
+        timestamp: str = "2024-01-02T00:00:00Z",
+    ) -> dict[str, object]:
         return {
             "profile": "bulk-reader",
             "operation": "read",
@@ -68,26 +73,47 @@ models:
             "timestamp": timestamp,
         }
 
-    def test_gains_flag_launches_dashboard_without_changing_subcommands(self):
-        with mock.patch("router.dashboard.run_dashboard", return_value=0) as run_dashboard:
+    def test_gains_flag_opens_static_dashboard_without_changing_subcommands(self):
+        with mock.patch(
+            "router.dashboard.webbrowser.open", return_value=True
+        ) as open_browser:
             self.assertEqual(dispatcher_main(["--gains"]), 0)
-        run_dashboard.assert_called_once_with()
 
-    def test_run_dashboard_opens_the_loopback_url_in_a_browser(self):
-        server = mock.MagicMock()
-        server.server_port = 43210
-        server.__enter__.return_value = server
-        server.serve_forever.side_effect = KeyboardInterrupt
+        open_browser.assert_called_once_with(STATIC_DASHBOARD_FILE.as_uri(), new=2)
+
+    def test_launcher_reports_browser_failure_and_provides_file_path(self):
         with (
-            mock.patch("router.dashboard.create_dashboard_server", return_value=server),
-            mock.patch("router.dashboard.webbrowser.open", return_value=True) as open_browser,
+            mock.patch("router.dashboard.webbrowser.open", return_value=False),
+            mock.patch("builtins.print") as print_message,
         ):
-            self.assertEqual(run_dashboard(), 0)
+            self.assertEqual(run_dashboard(), 1)
 
-        open_browser.assert_called_once_with("http://127.0.0.1:43210/", new=2)
-        server.__exit__.assert_called_once()
+        self.assertIn(str(STATIC_DASHBOARD_FILE), print_message.call_args.args[0])
 
-    def test_dashboard_payload_includes_all_history_and_monthly_chart_data(self):
+    def test_static_dashboard_uses_local_assets_and_manual_file_refresh(self):
+        html = STATIC_DASHBOARD_FILE.read_text(encoding="utf-8")
+        javascript = STATIC_DASHBOARD_FILE.with_name("dashboard.js").read_text(
+            encoding="utf-8"
+        )
+        stylesheet = STATIC_DASHBOARD_FILE.with_name("dashboard.css").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn('type="file"', html)
+        self.assertIn('data-file-role="metrics"', html)
+        self.assertIn('data-file-role="telemetry"', html)
+        self.assertIn('data-file-role="pricing"', html)
+        self.assertIn('href="dashboard.css"', html)
+        self.assertIn('src="dashboard.js"', html)
+        self.assertIn('id="refresh-button"', html)
+        self.assertIn('addEventListener("drop"', javascript)
+        self.assertIn("selectedFiles.metrics.text()", javascript)
+        self.assertNotIn("fetch(", javascript)
+        self.assertNotIn("setInterval", javascript)
+        self.assertIn("1 Copilot credit = $0.01 USD", html)
+        self.assertIn("grid-template-columns: repeat(3", stylesheet)
+
+    def test_dashboard_payload_uses_configured_rates_and_cent_conversion(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             directory = Path(temporary_directory)
             metrics_file = directory / "metrics.jsonl"
@@ -114,9 +140,9 @@ models:
             [bucket["period_start"] for bucket in payload["trend"]],
             ["2024-01", "2024-03"],
         )
-        self.assertEqual(payload["refresh_interval_seconds"], REFRESH_INTERVAL_SECONDS)
         self.assertEqual(payload["currency"], "USD")
-        self.assertEqual(payload["usd_per_credit"], 1)
+        self.assertEqual(USD_PER_CREDIT, 0.01)
+        self.assertEqual(payload["usd_per_credit"], 0.01)
         self.assertIn("not verified or invoiced billing", payload["estimation_note"])
 
     def test_missing_metrics_are_reported_without_claiming_zero_savings(self):
@@ -130,7 +156,9 @@ models:
 
         self.assertEqual(payload["event_count"], 0)
         self.assertIsNone(payload["credits"]["credits_saved"])
-        self.assertTrue(any("No metrics recorded yet" in warning for warning in payload["warnings"]))
+        self.assertTrue(
+            any("No metrics recorded yet" in warning for warning in payload["warnings"])
+        )
 
     def test_unpriced_models_are_excluded_and_reported(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -148,7 +176,9 @@ models:
         self.assertEqual(payload["credits"]["records"], 0)
         self.assertEqual(payload["credits"]["records_missing_model_pricing"], 1)
         self.assertIsNone(payload["credits"]["credits_saved"])
-        self.assertTrue(any("unpriced-worker" in warning for warning in payload["warnings"]))
+        self.assertTrue(
+            any("unpriced-worker" in warning for warning in payload["warnings"])
+        )
 
     def test_missing_pricing_file_is_reported_as_warning(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -164,71 +194,9 @@ models:
             )
 
         self.assertIsNone(payload["credits"]["credits_saved"])
-        self.assertTrue(any("Pricing file not found" in warning for warning in payload["warnings"]))
-
-    def test_http_dashboard_is_loopback_only_and_rejects_other_hosts(self):
-        server = create_dashboard_server()
-        self.assertEqual(server.server_address[0], "127.0.0.1")
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            connection = http.client.HTTPConnection(
-                "127.0.0.1", server.server_port, timeout=5
-            )
-            connection.request("GET", "/")
-            page = connection.getresponse()
-            body = page.read().decode("utf-8")
-            self.assertEqual(page.status, 200)
-            self.assertIn("Estimated savings", body)
-            self.assertIn('data-refresh-ms="600000"', body)
-            self.assertIn("window.setInterval(refreshDashboard, Number(document.body.dataset.refreshMs));", body)
-            self.assertIn("Automatic refresh every 10 minutes.", body)
-            self.assertIn('id="refresh-button"', body)
-            self.assertIn(
-                'document.getElementById("refresh-button").addEventListener("click", refreshDashboard);',
-                body,
-            )
-            self.assertIn('fetch("/api/report", { cache: "no-store" })', body)
-            self.assertIn(
-                'document.getElementById("savings").textContent = money(data.credits.credits_saved);',
-                body,
-            )
-            connection.close()
-
-            endpoint_payload = {"event_count": 2, "credits": {"credits_saved": 0.97}}
-            with mock.patch(
-                "router.dashboard.dashboard_payload",
-                return_value=endpoint_payload,
-            ) as load_payload:
-                connection = http.client.HTTPConnection(
-                    "127.0.0.1", server.server_port, timeout=5
-                )
-                connection.request("GET", "/api/report")
-                report = connection.getresponse()
-                report_body = json.loads(report.read().decode("utf-8"))
-                self.assertEqual(report.status, 200)
-                self.assertEqual(report.getheader("Cache-Control"), "no-store")
-                self.assertEqual(report_body, endpoint_payload)
-                self.assertAlmostEqual(report_body["credits"]["credits_saved"], 0.97)
-                load_payload.assert_called_once_with()
-                connection.close()
-
-            connection = http.client.HTTPConnection(
-                "127.0.0.1", server.server_port, timeout=5
-            )
-            connection.request(
-                "GET",
-                "/api/report",
-                headers={"Host": f"attacker.example:{server.server_port}"},
-            )
-            denied = connection.getresponse()
-            denied.read()
-            self.assertEqual(denied.status, 403)
-            connection.close()
-        finally:
-            server.shutdown()
-            thread.join(timeout=5)
-            server.server_close()
+        self.assertTrue(
+            any("Pricing file not found" in warning for warning in payload["warnings"])
+        )
 
 
 if __name__ == "__main__":

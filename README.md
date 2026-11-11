@@ -9,6 +9,11 @@ review, application, and verification.
 
 ## Release highlights
 
+**Release 0.3.3** makes the savings dashboard browser-only: open the static page,
+select or drop metrics, optional telemetry, and pricing files, and review results
+without a local server or frontend packages. Copilot credits convert at **$0.01 USD
+per credit**.
+
 **Release 0.3.2** adds an interactive savings dashboard for reviewing historical
 estimated routing savings from the standalone `auto-router` command.
 
@@ -650,6 +655,7 @@ Run the existing offline checks from the repository root:
 
 ```powershell
 python -m unittest discover -s tests -p "test_*.py"
+node .\tests\test_dashboard_js.cjs
 python .\evals\run_evals.py --quiet
 ```
 
@@ -683,20 +689,32 @@ $env:AUTO_ROUTER_METRICS_FILE = "$PWD\router-metrics.jsonl"
 
 ### Savings dashboard
 
-Install the standalone `auto-router` command from the repository root in the
-Python environment you use for the router:
+The dashboard is a static HTML/CSS/JavaScript page and does not need Python, a
+local web server, or browser packages. Open `router/static/index.html` directly
+in a browser. Select the metrics JSONL file (usually
+`~/.auto-router/metrics.jsonl`), the optional telemetry JSONL file (usually
+`~/.auto-router/telemetry.jsonl`), and `config/model_pricing.yaml`, then choose
+**Refresh dashboard**. The browser reads the selected files locally; it does
+not upload them or refresh automatically. When sharing the dashboard with a
+client machine, provide the `router/static/` files and the relevant data and
+pricing files.
+The browser reads the repository's model-pricing YAML structure and reports
+unsupported or malformed pricing input instead of guessing.
+
+`auto-router --gains` remains an optional convenience for opening the packaged
+HTML file from an existing Python installation. It starts no server. Invoking
+that command still requires the installed Python CLI; opening the HTML page
+directly does not.
 
 ```powershell
-python -m pip install .
 auto-router --gains
 ```
 
-The command opens a browser-based dashboard for all recorded history and serves
-it on `127.0.0.1` only. Keep the terminal process running while using the page;
-press `Ctrl+C` or close the terminal to stop the server. The page refreshes its
-data every 10 minutes and also has a manual refresh button. It graphs estimated
-USD savings over time using 1 credit = $1. These values are estimates based on
-configured model rates, not verified or invoiced billing.
+The dashboard graphs estimated savings over time using the existing configured
+model rates. USD values use **1 Copilot credit = $0.01 USD** and are estimates,
+not verified or invoiced billing. Missing metrics, unpriced models, incomplete
+token data, and malformed lines are reported as data-quality warnings rather
+than treated as zero savings.
 
 View an `rtk gain`-style summary:
 
