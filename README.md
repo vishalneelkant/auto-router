@@ -9,10 +9,10 @@ review, application, and verification.
 
 ## Release highlights
 
-**Release 0.3.3** makes the savings dashboard browser-only: open the static page,
-select or drop metrics, optional telemetry, and pricing files, and review results
-without a local server or frontend packages. Copilot credits convert at **$0.01 USD
-per credit**.
+**Release 0.3.3** provides a browser-only savings dashboard. `auto-router --gains`
+opens it preloaded from local metrics and telemetry history with the configured
+model pricing, without a local server or frontend packages. Copilot credits convert
+at **$0.01 USD per credit**.
 
 **Release 0.3.2** adds an interactive savings dashboard for reviewing historical
 estimated routing savings from the standalone `auto-router` command.
@@ -689,22 +689,22 @@ $env:AUTO_ROUTER_METRICS_FILE = "$PWD\router-metrics.jsonl"
 
 ### Savings dashboard
 
-The dashboard is a static HTML/CSS/JavaScript page and does not need Python, a
-local web server, or browser packages. Open `router/static/index.html` directly
-in a browser. Select the metrics JSONL file (usually
-`~/.auto-router/metrics.jsonl`), the optional telemetry JSONL file (usually
-`~/.auto-router/telemetry.jsonl`), and `config/model_pricing.yaml`, then choose
-**Refresh dashboard**. The browser reads the selected files locally; it does
-not upload them or refresh automatically. When sharing the dashboard with a
-client machine, provide the `router/static/` files and the relevant data and
-pricing files.
-The browser reads the repository's model-pricing YAML structure and reports
-unsupported or malformed pricing input instead of guessing.
+The dashboard is a static HTML/CSS/JavaScript page and does not need a local web
+server or browser packages. `auto-router --gains` reads
+`AUTO_ROUTER_METRICS_FILE` or the usual `~/.auto-router/metrics.jsonl`, optional
+`AUTO_ROUTER_TELEMETRY_FILE` or `~/.auto-router/telemetry.jsonl`, and the bundled
+`config/model_pricing.yaml`. It opens a generated static snapshot under
+`~/.auto-router/dashboard/` (or under `dashboard/` beneath the configured
+`AUTO_ROUTER_DATA_DIR`).
+The snapshot contains the selected local history, stays on this device, and is
+not uploaded; do not share the generated HTML file.
 
-`auto-router --gains` remains an optional convenience for opening the packaged
-HTML file from an existing Python installation. It starts no server. Invoking
-that command still requires the installed Python CLI; opening the HTML page
-directly does not.
+If no history is available, the dashboard shows an empty state instead of
+inventing values. The metrics, telemetry, and pricing file pickers remain
+available to load another report. Opening `router/static/index.html` directly
+also uses those pickers as a fallback; browsers do not allow a static page to
+read arbitrary local files automatically. The browser reads selected files
+locally and reports unsupported or malformed pricing input instead of guessing.
 
 ```powershell
 auto-router --gains

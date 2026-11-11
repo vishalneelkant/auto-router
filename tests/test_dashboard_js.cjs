@@ -7,6 +7,7 @@ const {
   formatMoney,
   mergeEvents,
   parseJsonLines,
+  parseDashboardBootstrap,
   parsePricingYaml
 } = require("../router/static/dashboard.js");
 
@@ -153,6 +154,40 @@ function testUnsupportedPricingYamlFailsClearly() {
   assert.throws(() => parsePricingYaml(`${pricingYaml}extra:\n  nested: value\n`), /Unsupported YAML structure/);
 }
 
+function testDashboardBootstrapLoadsLocalHistory() {
+  const metricsText = `${JSON.stringify(event())}\n`;
+  const bootstrap = parseDashboardBootstrap(JSON.stringify({
+    metricsText,
+    telemetryText: null,
+    pricingText: pricingYaml,
+    sourceNames: ["Metrics: metrics.jsonl", "Pricing: model_pricing.yaml"],
+    loadWarnings: []
+  }));
+  const result = buildDashboardModel(bootstrap);
+
+  assert.equal(result.event_count, 1);
+  assert.equal(result.credits.direct_credits, 0.75);
+  assert.equal(result.credits.routed_credits, 0.265);
+  assert.deepEqual(bootstrap.sourceNames, ["Metrics: metrics.jsonl", "Pricing: model_pricing.yaml"]);
+  assert.deepEqual(bootstrap.loadWarnings, []);
+  assert.equal(parseDashboardBootstrap(""), null);
+}
+
+function testDashboardBootstrapRejectsMalformedData() {
+  assert.throws(() => parseDashboardBootstrap("{"), SyntaxError);
+  assert.throws(() => parseDashboardBootstrap(JSON.stringify({
+    metricsText: 4,
+    telemetryText: null,
+    pricingText: null
+  })), /metricsText/);
+  assert.throws(() => parseDashboardBootstrap(JSON.stringify({
+    metricsText: null,
+    telemetryText: null,
+    pricingText: null,
+    sourceNames: "metrics.jsonl"
+  })), /source names/);
+}
+
 testPricingParserPreservesConfiguredBaselineAndRates();
 testJsonlParserCountsMalformedLines();
 testMetricsAndTelemetryMergeByRequestId();
@@ -161,4 +196,6 @@ testDashboardRetainsEvidenceAndMalformedDataWarnings();
 testMissingPricingDoesNotClaimSavingsOrInventModelRates();
 testUnpricedModelIsExcludedAndNamedInWarning();
 testUnsupportedPricingYamlFailsClearly();
-console.log("Dashboard JavaScript tests passed (8).");
+testDashboardBootstrapLoadsLocalHistory();
+testDashboardBootstrapRejectsMalformedData();
+console.log("Dashboard JavaScript tests passed (10).");

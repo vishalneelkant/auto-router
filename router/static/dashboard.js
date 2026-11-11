@@ -493,6 +493,34 @@
     };
   }
 
+  function parseDashboardBootstrap(text) {
+    if (typeof text !== "string" || !text.trim()) return null;
+    const data = JSON.parse(text);
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("Local dashboard data must be an object.");
+    }
+    for (const field of ["metricsText", "telemetryText", "pricingText"]) {
+      if (data[field] !== null && typeof data[field] !== "string") {
+        throw new Error(`Local dashboard ${field} must be text or null.`);
+      }
+    }
+    const sourceNames = data.sourceNames === undefined ? [] : data.sourceNames;
+    const loadWarnings = data.loadWarnings === undefined ? [] : data.loadWarnings;
+    if (!Array.isArray(sourceNames) || sourceNames.some(name => typeof name !== "string")) {
+      throw new Error("Local dashboard source names must be a list of strings.");
+    }
+    if (!Array.isArray(loadWarnings) || loadWarnings.some(warning => typeof warning !== "string")) {
+      throw new Error("Local dashboard warnings must be a list of strings.");
+    }
+    return {
+      metricsText: data.metricsText,
+      telemetryText: data.telemetryText,
+      pricingText: data.pricingText,
+      sourceNames,
+      loadWarnings
+    };
+  }
+
   function formatMoney(credits) {
     const value = numberValue(credits);
     if (value === null) return "N/A";
@@ -515,6 +543,7 @@
     formatMoney,
     mergeEvents,
     parseJsonLines,
+    parseDashboardBootstrap,
     parsePricingYaml
   };
 
@@ -528,6 +557,7 @@
     pricing: document.getElementById("pricing-file")
   };
   const selectedFiles = { metrics: null, telemetry: null, pricing: null };
+  let loadedFileNames = [];
   const refreshButton = document.getElementById("refresh-button");
   const status = document.getElementById("refresh-status");
 
@@ -656,30 +686,46 @@
     panel.hidden = warnings.length === 0;
   }
 
+  function renderSourceSummary() {
+    document.getElementById("source-summary").textContent = loadedFileNames.length
+      ? loadedFileNames.join(" · ")
+      : "No files loaded.";
+  }
+
+  function renderDashboard(model, sourceWarnings = []) {
+    document.getElementById("savings").textContent = formatMoney(model.credits.credits_saved);
+    document.getElementById("savings-credits").textContent =
+      `${formatCredits(model.credits.credits_saved)} saved`;
+    document.getElementById("savings-rate").textContent = model.credits.savings_percent === null
+      ? "N/A"
+      : `${model.credits.savings_percent.toFixed(2)}%`;
+    document.getElementById("event-count").textContent = model.event_count.toLocaleString();
+    document.getElementById("cache-hits").textContent = model.cache_hit_count.toLocaleString();
+    document.getElementById("history-empty-state").hidden = model.event_count > 0;
+    renderComparison(model.credits);
+    renderTrend(model.trend);
+    renderWarnings([...model.warnings, ...sourceWarnings]);
+    renderSourceSummary();
+  }
+
   async function refreshDashboard() {
     refreshButton.disabled = true;
     status.dataset.state = "";
     status.textContent = "Reading selected files...";
     try {
+      const fileNames = [
+        `Metrics: ${selectedFiles.metrics.name}`,
+        ...(selectedFiles.telemetry ? [`Telemetry: ${selectedFiles.telemetry.name}`] : []),
+        `Pricing: ${selectedFiles.pricing.name}`
+      ];
       const [metricsText, telemetryText, pricingText] = await Promise.all([
         selectedFiles.metrics.text(),
         selectedFiles.telemetry ? selectedFiles.telemetry.text() : Promise.resolve(null),
         selectedFiles.pricing.text()
       ]);
       const model = buildDashboardModel({ metricsText, telemetryText, pricingText });
-      document.getElementById("savings").textContent = formatMoney(model.credits.credits_saved);
-      document.getElementById("savings-credits").textContent =
-        `${formatCredits(model.credits.credits_saved)} saved`;
-      document.getElementById("savings-rate").textContent = model.credits.savings_percent === null
-        ? "N/A"
-        : `${model.credits.savings_percent.toFixed(2)}%`;
-      document.getElementById("event-count").textContent = model.event_count.toLocaleString();
-      document.getElementById("cache-hits").textContent = model.cache_hit_count.toLocaleString();
-      document.getElementById("source-summary").textContent =
-        `Metrics: ${selectedFiles.metrics.name}${selectedFiles.telemetry ? ` · Telemetry: ${selectedFiles.telemetry.name}` : ""} · Pricing: ${selectedFiles.pricing.name}`;
-      renderComparison(model.credits);
-      renderTrend(model.trend);
-      renderWarnings(model.warnings);
+      loadedFileNames = fileNames;
+      renderDashboard(model);
       status.dataset.state = model.warnings.length ? "" : "success";
       status.textContent = `Refreshed ${new Date().toLocaleString()}. ${model.event_count.toLocaleString()} event(s) analyzed.`;
     } catch (error) {
@@ -690,5 +736,32 @@
     }
   }
 
+  function loadInitialDashboard() {
+    try {
+      const initialData = parseDashboardBootstrap(
+        document.getElementById("dashboard-bootstrap").textContent
+      );
+      if (!initialData) {
+        document.getElementById("history-empty-state").hidden = false;
+        status.textContent = "No local history was provided. Choose files above to load a report.";
+        return;
+      }
+
+      const model = buildDashboardModel(initialData);
+      loadedFileNames = initialData.sourceNames;
+      renderDashboard(model, initialData.loadWarnings);
+      const warningCount = model.warnings.length + initialData.loadWarnings.length;
+      status.dataset.state = warningCount ? "" : "success";
+      status.textContent = model.event_count
+        ? `Loaded ${model.event_count.toLocaleString()} event(s) from local Auto Router history.`
+        : "No local history found. Run Auto Router to create history, or load files above.";
+    } catch (error) {
+      document.getElementById("history-empty-state").hidden = false;
+      status.dataset.state = "error";
+      status.textContent = `Could not load local dashboard data: ${error.message}`;
+    }
+  }
+
   refreshButton.addEventListener("click", refreshDashboard);
+  loadInitialDashboard();
 })();
