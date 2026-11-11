@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Auto Router · Savings</title>
+  <link rel="stylesheet" href="dashboard.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Auto Router savings dashboard">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span>Auto Router</span>
+      </a>
+      <span class="topbar-tag">Savings workspace</span>
+    </header>
+
+    <main>
+      <section class="page-heading" aria-labelledby="page-title">
+        <div>
+          <p class="eyebrow">ANALYTICS</p>
+          <h1 id="page-title">Savings overview</h1>
+          <p class="subtitle">Explore estimated savings from your local Auto Router history.</p>
+        </div>
+        <div class="privacy-note"><span class="privacy-dot" aria-hidden="true"></span>Files stay in this browser</div>
+      </section>
+
+      <section class="panel source-panel" aria-labelledby="source-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">LOCAL DATA</p>
+            <h2 id="source-title">Choose your report files</h2>
+          </div>
+          <button id="refresh-button" class="button button-primary" type="button" disabled>
+            <span aria-hidden="true">↻</span> Refresh dashboard
+          </button>
+        </div>
+        <p class="section-copy">Select or drop your metrics, optional telemetry, and model pricing files. Nothing is uploaded.</p>
+        <div class="file-grid">
+          <label class="file-drop" for="metrics-file" data-file-role="metrics">
+            <span class="file-icon" aria-hidden="true">↥</span>
+            <span class="file-title">Metrics JSONL <span class="required-tag">Required</span></span>
+            <span class="file-help">Drop a <code>metrics.jsonl</code> file or browse</span>
+            <span class="file-name" id="metrics-file-name">No file selected</span>
+            <input id="metrics-file" type="file" accept=".jsonl,.ndjson,.json,text/plain,application/json">
+          </label>
+          <label class="file-drop" for="telemetry-file" data-file-role="telemetry">
+            <span class="file-icon" aria-hidden="true">↥</span>
+            <span class="file-title">Telemetry JSONL <span class="optional-tag">Optional</span></span>
+            <span class="file-help">Drop a <code>telemetry.jsonl</code> file or browse</span>
+            <span class="file-name" id="telemetry-file-name">No file selected</span>
+            <input id="telemetry-file" type="file" accept=".jsonl,.ndjson,.json,text/plain,application/json">
+          </label>
+          <label class="file-drop" for="pricing-file" data-file-role="pricing">
+            <span class="file-icon" aria-hidden="true">↥</span>
+            <span class="file-title">Model pricing YAML <span class="required-tag">Required</span></span>
+            <span class="file-help">Drop <code>model_pricing.yaml</code> or browse</span>
+            <span class="file-name" id="pricing-file-name">No file selected</span>
+            <input id="pricing-file" type="file" accept=".yaml,.yml,text/yaml,text/plain">
+          </label>
+        </div>
+        <div id="refresh-status" class="status-line" role="status" aria-live="polite">
+          Choose the metrics and pricing files, then refresh to calculate savings.
+        </div>
+      </section>
+
+      <section class="metric-grid" aria-label="Savings summary">
+        <article class="metric-card metric-card-primary">
+          <div class="metric-topline"><span>Estimated savings</span><span class="metric-symbol" aria-hidden="true">↗</span></div>
+          <strong id="savings" class="metric-value">N/A</strong>
+          <span id="savings-credits" class="metric-detail">N/A credits saved</span>
+        </article>
+        <article class="metric-card">
+          <div class="metric-topline"><span>Savings rate</span><span class="metric-symbol" aria-hidden="true">%</span></div>
+          <strong id="savings-rate" class="metric-value">N/A</strong>
+          <span class="metric-detail">Compared with direct model cost</span>
+        </article>
+        <article class="metric-card">
+          <div class="metric-topline"><span>Recorded events</span><span class="metric-symbol" aria-hidden="true">▤</span></div>
+          <strong id="event-count" class="metric-value">N/A</strong>
+          <span class="metric-detail">Merged metrics and telemetry</span>
+        </article>
+        <article class="metric-card">
+          <div class="metric-topline"><span>Cache hits</span><span class="metric-symbol" aria-hidden="true">⟳</span></div>
+          <strong id="cache-hits" class="metric-value">N/A</strong>
+          <span class="metric-detail">Recorded cache-hit events</span>
+        </article>
+      </section>
+
+      <div class="content-grid">
+        <section class="panel comparison-panel" aria-labelledby="comparison-title">
+          <div class="panel-heading compact-heading">
+            <div>
+              <p class="eyebrow">COST COMPARISON</p>
+              <h2 id="comparison-title">Direct vs. routed</h2>
+            </div>
+            <span class="estimate-pill">ESTIMATES</span>
+          </div>
+          <p class="section-copy">Configured model rates are applied to the recorded token evidence.</p>
+          <div id="cost-comparison" class="comparison-rows" aria-live="polite">
+            <div class="empty-state">Load files to see the cost comparison.</div>
+          </div>
+        </section>
+
+        <section class="panel trend-panel" aria-labelledby="trend-title">
+          <div class="panel-heading compact-heading">
+            <div>
+              <p class="eyebrow">HISTORY</p>
+              <h2 id="trend-title">Savings by month</h2>
+            </div>
+            <span class="chart-legend"><i aria-hidden="true"></i> Estimated USD savings</span>
+          </div>
+          <p class="section-copy">Events without timestamps remain included in the totals above.</p>
+          <div class="chart-scroll">
+            <svg id="trend" role="img" aria-label="Estimated USD savings by month" viewBox="0 0 760 240"></svg>
+          </div>
+        </section>
+      </div>
+
+      <section id="warnings-panel" class="panel warning-panel" aria-labelledby="warnings-title" hidden>
+        <div class="warning-heading">
+          <span class="warning-icon" aria-hidden="true">!</span>
+          <div>
+            <p class="eyebrow">REVIEW NEEDED</p>
+            <h2 id="warnings-title">Data quality and availability</h2>
+          </div>
+        </div>
+        <ul id="warnings"></ul>
+      </section>
+
+      <footer class="page-footer">
+        <p><strong>Estimate only.</strong> 1 Copilot credit = $0.01 USD. Values use configured model rates and are not verified or invoiced billing.</p>
+        <p id="source-summary">No files loaded.</p>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>

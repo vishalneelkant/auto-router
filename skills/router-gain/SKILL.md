@@ -52,21 +52,28 @@ The report reads from `~/.auto-router/metrics.jsonl`, which is written automatic
 
 **Savings dashboard:**
 
-Install the standalone `auto-router` command from the repository root and launch
-the local browser dashboard:
+Open `router/static/index.html` directly in a browser; no Python runtime, local
+web server, or browser packages are needed to view the dashboard. Select the
+metrics JSONL file (usually `~/.auto-router/metrics.jsonl`), optional telemetry
+JSONL file (usually `~/.auto-router/telemetry.jsonl`), and
+`config/model_pricing.yaml`, then select **Refresh dashboard**. Files are read
+locally and are not uploaded. There is no automatic refresh. To share the
+dashboard with a client machine, provide the `router/static/` files and the
+relevant data and pricing files.
+The browser reads the repository's model-pricing YAML structure and reports
+unsupported or malformed pricing input instead of guessing.
 
 ```powershell
-python -m pip install .
 auto-router --gains
 ```
 
-The dashboard shows all recorded history by default, serves on loopback only,
-and refreshes its data every 10 minutes. Leave the terminal process running
-while viewing the page; press `Ctrl+C` or close the terminal to stop it. USD
-values use 1 credit = $1 and are estimates from configured model rates, not
-verified or invoiced billing. Missing metrics, unpriced models, and incomplete
-token data are reported as data-quality warnings rather than treated as zero
-savings.
+`auto-router --gains` is an optional convenience for opening the packaged static
+page from an existing Python installation; it does not start a server. Invoking
+the command requires the installed Python CLI, while opening the HTML directly
+does not. USD values use **1 Copilot credit = $0.01 USD** and are estimates from
+the existing configured model rates, not verified or invoiced billing. Missing
+metrics, unpriced models, and incomplete token data are reported as data-quality
+warnings rather than treated as zero savings.
 
 **Report sections explained:**
 

@@ -1,0 +1,164 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const {
+  USD_PER_CREDIT,
+  buildDashboardModel,
+  formatMoney,
+  mergeEvents,
+  parseJsonLines,
+  parsePricingYaml
+} = require("../router/static/dashboard.js");
+
+const pricingYaml = `version: 1
+unit: credits_per_million_tokens
+baseline_model: direct-model
+aliases:
+  direct: direct-model
+models:
+  direct-model:
+    input: 500
+    output: 2500
+    cache_read: 50
+    cache_write: 625
+  worker-model:
+    input: 25
+    output: 200
+    cache_read: 2.5
+    cache_write: 0
+`;
+
+function event(overrides = {}) {
+  return {
+    profile: "bulk-reader",
+    operation: "read",
+    model: "worker-model",
+    estimated_source_tokens: 1000,
+    worker_input_tokens: 200,
+    worker_output_tokens: 50,
+    returned_summary_tokens: 100,
+    timestamp: "2024-01-02T00:00:00Z",
+    ...overrides
+  };
+}
+
+function testPricingParserPreservesConfiguredBaselineAndRates() {
+  const parsed = parsePricingYaml(pricingYaml);
+  assert.equal(parsed.baseline_model, "direct-model");
+  assert.equal(parsed.models["direct-model"].input, 500);
+  assert.equal(parsed.aliases.direct, "direct-model");
+  assert.equal(USD_PER_CREDIT, 0.01);
+
+  const configured = parsePricingYaml(fs.readFileSync(
+    path.join(__dirname, "..", "config", "model_pricing.yaml"),
+    "utf8"
+  ));
+  assert.equal(configured.baseline_model, "claude-opus-4.8");
+  assert.equal(configured.models["claude-opus-4.8"].input, 500);
+}
+
+function testJsonlParserCountsMalformedLines() {
+  const parsed = parseJsonLines(`\uFEFF${JSON.stringify(event())}\nnot-json\n[]\n`);
+  assert.equal(parsed.events.length, 1);
+  assert.equal(parsed.nonEmptyLines, 3);
+  assert.equal(parsed.malformedLines, 2);
+}
+
+function testMetricsAndTelemetryMergeByRequestId() {
+  const merged = mergeEvents(
+    [{ request_id: "one", worker_input_tokens: 2, profile: "bulk-reader" }],
+    [{ request_id: "one", cache_hit: true }, { request_id: "two", success: true }]
+  );
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].worker_input_tokens, 2);
+  assert.equal(merged[0].cache_hit, true);
+}
+
+function testDashboardCalculatesCostsTrendAndCopilotCreditConversion() {
+  const result = buildDashboardModel({
+    metricsText: `${JSON.stringify(event({ request_id: "one" }))}\n${JSON.stringify(event({
+      request_id: "two",
+      timestamp: "2024-03-02T00:00:00Z"
+    }))}\n`,
+    telemetryText: `${JSON.stringify({ request_id: "one", cache_hit: true })}\n`,
+    pricingText: pricingYaml
+  });
+
+  assert.equal(result.event_count, 2);
+  assert.equal(result.cache_hit_count, 1);
+  assert.equal(result.credits.records, 2);
+  assert.equal(result.credits.direct_credits, 1.5);
+  assert.equal(result.credits.routed_credits, 0.53);
+  assert.equal(result.credits.credits_saved, 0.97);
+  assert.equal(result.trend.length, 2);
+  assert.equal(formatMoney(1), "$0.01");
+  assert.equal(formatMoney(result.credits.credits_saved), "$0.0097");
+  assert.deepEqual(result.warnings, []);
+}
+
+function testDashboardRetainsEvidenceAndMalformedDataWarnings() {
+  const writerEvent = event({
+    profile: "bulk-writer",
+    operation: "generate",
+    timestamp: "2024-01-05T00:00:00Z"
+  });
+  const incompleteEvent = {
+    profile: "bulk-reader",
+    estimated_source_tokens: 20,
+    timestamp: "2024-01-06T00:00:00Z"
+  };
+  const result = buildDashboardModel({
+    metricsText: [
+      JSON.stringify(event({ request_id: "reader" })),
+      JSON.stringify(writerEvent),
+      JSON.stringify(incompleteEvent),
+      "broken json"
+    ].join("\n"),
+    telemetryText: null,
+    pricingText: pricingYaml
+  });
+
+  assert.equal(result.credits.records_missing_generation_comparison, 1);
+  assert.equal(result.data_quality.events_missing_complete_token_data, 1);
+  assert.equal(result.data_quality.malformed_lines, 1);
+  assert.equal(result.warnings.length, 3);
+  assert.ok(result.warnings.some(warning => warning.includes("matched generation comparison")));
+  assert.ok(result.warnings.some(warning => warning.includes("complete token data")));
+  assert.ok(result.warnings.some(warning => warning.includes("could not be parsed")));
+}
+
+function testMissingPricingDoesNotClaimSavingsOrInventModelRates() {
+  const result = buildDashboardModel({
+    metricsText: `${JSON.stringify(event())}\n`,
+    telemetryText: null,
+    pricingText: null
+  });
+  assert.equal(result.credits.credits_saved, null);
+  assert.deepEqual(result.credits.unpriced_models, []);
+  assert.ok(result.warnings.some(warning => warning.includes("Pricing unavailable")));
+}
+
+function testUnpricedModelIsExcludedAndNamedInWarning() {
+  const result = buildDashboardModel({
+    metricsText: `${JSON.stringify(event({ model: "unconfigured-model" }))}\n`,
+    telemetryText: null,
+    pricingText: pricingYaml
+  });
+  assert.equal(result.credits.records, 0);
+  assert.equal(result.credits.records_missing_model_pricing, 1);
+  assert.ok(result.warnings.some(warning => warning.includes("unconfigured-model")));
+}
+
+function testUnsupportedPricingYamlFailsClearly() {
+  assert.throws(() => parsePricingYaml(`${pricingYaml}extra:\n  nested: value\n`), /Unsupported YAML structure/);
+}
+
+testPricingParserPreservesConfiguredBaselineAndRates();
+testJsonlParserCountsMalformedLines();
+testMetricsAndTelemetryMergeByRequestId();
+testDashboardCalculatesCostsTrendAndCopilotCreditConversion();
+testDashboardRetainsEvidenceAndMalformedDataWarnings();
+testMissingPricingDoesNotClaimSavingsOrInventModelRates();
+testUnpricedModelIsExcludedAndNamedInWarning();
+testUnsupportedPricingYamlFailsClearly();
+console.log("Dashboard JavaScript tests passed (8).");
