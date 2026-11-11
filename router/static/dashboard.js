@@ -1,7 +1,10 @@
 (function () {
   "use strict";
 
-  const USD_PER_CREDIT = 0.01;
+  const MONTH_NAMES = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"
+  ];
   const RATE_FIELDS = ["input", "output", "cache_read", "cache_write"];
 
   function numberValue(value) {
@@ -408,7 +411,7 @@
     const match = value.match(/^(\d{4})-(\d{2})/);
     if (!match || !Number.isFinite(Date.parse(value))) return null;
     const month = Number(match[2]);
-    return month >= 1 && month <= 12 ? `${match[1]}-${match[2]}` : null;
+    return month >= 1 && month <= 12 ? month : null;
   }
 
   function mergeReadResults(metricsRead, telemetryRead) {
@@ -470,10 +473,10 @@
         trendEvents.get(month).push(event);
       }
     }
-    const trend = [...trendEvents.entries()].sort(([left], [right]) => left.localeCompare(right))
-      .map(([period_start, monthEvents]) => ({
-        period_start,
-        ...creditsSummary(monthEvents, pricing)
+    const trend = [...trendEvents.keys()].sort((left, right) => left - right)
+      .map(month => ({
+        month: MONTH_NAMES[month - 1],
+        ...creditsSummary(trendEvents.get(month), pricing)
       }));
 
     return {
@@ -521,26 +524,16 @@
     };
   }
 
-  function formatMoney(credits) {
-    const value = numberValue(credits);
-    if (value === null) return "N/A";
-    return "$" + (value * USD_PER_CREDIT).toLocaleString(undefined, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 6
-    });
-  }
-
   function formatCredits(credits) {
     const value = numberValue(credits);
     if (value === null) return "N/A";
-    return `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })} credits`;
+    const unit = Math.abs(value) === 1 ? "credit" : "credits";
+    return `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${unit}`;
   }
 
   const api = {
-    USD_PER_CREDIT,
     buildDashboardModel,
     formatCredits,
-    formatMoney,
     mergeEvents,
     parseJsonLines,
     parseDashboardBootstrap,
@@ -607,7 +600,7 @@
       ["Direct estimate", credits.direct_credits, "direct"],
       ["Routed estimate", credits.routed_credits, "routed"]
     ];
-    const values = rows.map(([, value]) => value === null ? 0 : value * USD_PER_CREDIT);
+    const values = rows.map(([, value]) => value === null ? 0 : value);
     const max = Math.max(0.000001, ...values.map(Math.abs));
     rows.forEach(([label, creditsValue, kind], index) => {
       const row = document.createElement("div");
@@ -624,7 +617,7 @@
       track.append(bar);
       const amount = document.createElement("strong");
       amount.className = "comparison-amount";
-      amount.textContent = formatMoney(creditsValue);
+      amount.textContent = formatCredits(creditsValue);
       row.append(title, track, amount);
       target.append(row);
     });
@@ -664,12 +657,12 @@
           rx: 5, fill: value >= 0 ? "#8474e3" : "#df747b"
         });
         const title = svgElement("title");
-        title.textContent = `${row.period_start}: ${formatMoney(value)} (${formatCredits(value)})`;
+        title.textContent = `${row.month}: ${formatCredits(value)}`;
         rect.append(title);
         svg.append(rect);
       }
       const label = svgElement("text", { x: x + 16, y: 166, "text-anchor": "middle" });
-      label.textContent = row.period_start;
+      label.textContent = row.month;
       svg.append(label);
     });
   }
@@ -693,9 +686,7 @@
   }
 
   function renderDashboard(model, sourceWarnings = []) {
-    document.getElementById("savings").textContent = formatMoney(model.credits.credits_saved);
-    document.getElementById("savings-credits").textContent =
-      `${formatCredits(model.credits.credits_saved)} saved`;
+    document.getElementById("savings").textContent = formatCredits(model.credits.credits_saved);
     document.getElementById("savings-rate").textContent = model.credits.savings_percent === null
       ? "N/A"
       : `${model.credits.savings_percent.toFixed(2)}%`;

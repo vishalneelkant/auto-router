@@ -710,11 +710,12 @@ locally and reports unsupported or malformed pricing input instead of guessing.
 auto-router --gains
 ```
 
-The dashboard graphs estimated savings over time using the existing configured
-model rates. USD values use **1 Copilot credit = $0.01 USD** and are estimates,
-not verified or invoiced billing. Missing metrics, unpriced models, incomplete
-token data, and malformed lines are reported as data-quality warnings rather
-than treated as zero savings.
+The dashboard graphs estimated credits saved by calendar month, combining the
+same month across years in January–December order. Displayed values use the
+configured model rates; the **$0.01 USD per credit** conversion is informational.
+Results are estimates, not verified or invoiced billing. Missing metrics, unpriced
+models, incomplete token data, and malformed lines are reported as data-quality
+warnings rather than treated as zero savings.
 
 View an `rtk gain`-style summary:
 

@@ -2,9 +2,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const {
-  USD_PER_CREDIT,
   buildDashboardModel,
-  formatMoney,
+  formatCredits,
   mergeEvents,
   parseJsonLines,
   parseDashboardBootstrap,
@@ -48,7 +47,6 @@ function testPricingParserPreservesConfiguredBaselineAndRates() {
   assert.equal(parsed.baseline_model, "direct-model");
   assert.equal(parsed.models["direct-model"].input, 500);
   assert.equal(parsed.aliases.direct, "direct-model");
-  assert.equal(USD_PER_CREDIT, 0.01);
 
   const configured = parsePricingYaml(fs.readFileSync(
     path.join(__dirname, "..", "config", "model_pricing.yaml"),
@@ -75,26 +73,110 @@ function testMetricsAndTelemetryMergeByRequestId() {
   assert.equal(merged[0].cache_hit, true);
 }
 
-function testDashboardCalculatesCostsTrendAndCopilotCreditConversion() {
+function testDashboardCalculatesCreditTrendAcrossYears() {
   const result = buildDashboardModel({
-    metricsText: `${JSON.stringify(event({ request_id: "one" }))}\n${JSON.stringify(event({
-      request_id: "two",
-      timestamp: "2024-03-02T00:00:00Z"
-    }))}\n`,
+    metricsText: [
+      event({ request_id: "one" }),
+      event({ request_id: "two", timestamp: "2024-03-02T00:00:00Z" }),
+      event({ request_id: "three", timestamp: "2025-01-02T00:00:00Z" }),
+      event({ request_id: "four", timestamp: "2025-03-02T00:00:00Z" })
+    ].map(item => JSON.stringify(item)).join("\n"),
     telemetryText: `${JSON.stringify({ request_id: "one", cache_hit: true })}\n`,
     pricingText: pricingYaml
   });
 
-  assert.equal(result.event_count, 2);
+  assert.equal(result.event_count, 4);
   assert.equal(result.cache_hit_count, 1);
-  assert.equal(result.credits.records, 2);
-  assert.equal(result.credits.direct_credits, 1.5);
-  assert.equal(result.credits.routed_credits, 0.53);
-  assert.equal(result.credits.credits_saved, 0.97);
+  assert.equal(result.credits.records, 4);
+  assert.equal(result.credits.direct_credits, 3);
+  assert.equal(result.credits.routed_credits, 1.06);
+  assert.equal(result.credits.credits_saved, 1.94);
   assert.equal(result.trend.length, 2);
-  assert.equal(formatMoney(1), "$0.01");
-  assert.equal(formatMoney(result.credits.credits_saved), "$0.0097");
+  assert.deepEqual(result.trend.map(row => row.month), ["January", "March"]);
+  assert.deepEqual(result.trend.map(row => row.credits_saved), [0.97, 0.97]);
+  assert.equal(formatCredits(1), "1 credit");
+  assert.equal(formatCredits(result.credits.credits_saved), "1.94 credits");
+  assert.equal(formatCredits(null), "N/A");
   assert.deepEqual(result.warnings, []);
+}
+
+function fakeElement(tagName) {
+  return {
+    tagName,
+    children: [],
+    attributes: {},
+    style: {},
+    dataset: {},
+    parentElement: { clientWidth: 760 },
+    classList: { add() {}, remove() {}, toggle() {} },
+    addEventListener() {},
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    getAttribute(name) { return this.attributes[name] ?? null; },
+    removeAttribute(name) { delete this.attributes[name]; }
+  };
+}
+
+function testDashboardRendersCreditsAndAccessibleMonthLabels() {
+  const elements = new Map();
+  const getElement = name => {
+    if (!elements.has(name)) elements.set(name, fakeElement(name));
+    return elements.get(name);
+  };
+  getElement("dashboard-bootstrap").textContent = JSON.stringify({
+    metricsText: [
+      event({ request_id: "jan-2024" }),
+      event({ request_id: "jan-2025", timestamp: "2025-01-02T00:00:00Z" })
+    ].map(item => JSON.stringify(item)).join("\n"),
+    telemetryText: null,
+    pricingText: pricingYaml,
+    sourceNames: [],
+    loadWarnings: []
+  });
+
+  const previousWindow = global.window;
+  const previousDocument = global.document;
+  const dashboardPath = require.resolve("../router/static/dashboard.js");
+  const cachedModule = require.cache[dashboardPath];
+  global.window = {};
+  global.document = {
+    getElementById: getElement,
+    querySelector: getElement,
+    createElement: name => fakeElement(name),
+    createElementNS: (_namespace, name) => fakeElement(name)
+  };
+  delete require.cache[dashboardPath];
+  try {
+    require(dashboardPath);
+  } finally {
+    if (previousWindow === undefined) delete global.window;
+    else global.window = previousWindow;
+    if (previousDocument === undefined) delete global.document;
+    else global.document = previousDocument;
+    delete require.cache[dashboardPath];
+    if (cachedModule) require.cache[dashboardPath] = cachedModule;
+  }
+
+  assert.equal(getElement("savings").textContent, "0.97 credits");
+  assert.deepEqual(
+    getElement("cost-comparison").children.map(row => row.children[2].textContent),
+    ["1.5 credits", "0.53 credits"]
+  );
+  const trend = getElement("trend");
+  assert.deepEqual(
+    trend.children.filter(child => child.tagName === "text").map(label => label.textContent),
+    ["January"]
+  );
+  const bar = trend.children.find(child => child.tagName === "rect");
+  assert.equal(bar.children[0].textContent, "January: 0.97 credits");
+  const html = fs.readFileSync(
+    path.join(__dirname, "..", "router", "static", "index.html"),
+    "utf8"
+  );
+  assert.match(html, /aria-label="Estimated credits saved by month"/);
+  assert.doesNotMatch(html, /Estimated USD savings/);
+  assert.match(html, /1 Copilot credit = \$0\.01 USD/);
 }
 
 function testDashboardRetainsEvidenceAndMalformedDataWarnings() {
@@ -191,11 +273,12 @@ function testDashboardBootstrapRejectsMalformedData() {
 testPricingParserPreservesConfiguredBaselineAndRates();
 testJsonlParserCountsMalformedLines();
 testMetricsAndTelemetryMergeByRequestId();
-testDashboardCalculatesCostsTrendAndCopilotCreditConversion();
+testDashboardCalculatesCreditTrendAcrossYears();
+testDashboardRendersCreditsAndAccessibleMonthLabels();
 testDashboardRetainsEvidenceAndMalformedDataWarnings();
 testMissingPricingDoesNotClaimSavingsOrInventModelRates();
 testUnpricedModelIsExcludedAndNamedInWarning();
 testUnsupportedPricingYamlFailsClearly();
 testDashboardBootstrapLoadsLocalHistory();
 testDashboardBootstrapRejectsMalformedData();
-console.log("Dashboard JavaScript tests passed (10).");
+console.log("Dashboard JavaScript tests passed (11).");
