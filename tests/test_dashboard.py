@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from router import cli as cli_module
+from router import cli as cli_module, dashboard as dashboard_module
 from router.dashboard import (
     STATIC_DASHBOARD_FILE,
     USD_PER_CREDIT,
+    create_dashboard_snapshot,
     dashboard_payload,
     run_dashboard,
 )
@@ -73,24 +75,139 @@ models:
             "timestamp": timestamp,
         }
 
-    def test_gains_flag_opens_static_dashboard_without_changing_subcommands(self):
-        with mock.patch(
-            "router.dashboard.webbrowser.open", return_value=True
-        ) as open_browser:
-            self.assertEqual(dispatcher_main(["--gains"]), 0)
+    def test_gains_flag_opens_local_snapshot_without_changing_subcommands(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            snapshot = Path(temporary_directory) / "index.html"
+            with (
+                mock.patch(
+                    "router.dashboard.create_dashboard_snapshot",
+                    return_value=snapshot,
+                ) as create_snapshot,
+                mock.patch(
+                    "router.dashboard.webbrowser.open", return_value=True
+                ) as open_browser,
+            ):
+                self.assertEqual(dispatcher_main(["--gains"]), 0)
 
-        open_browser.assert_called_once_with(STATIC_DASHBOARD_FILE.as_uri(), new=2)
+        create_snapshot.assert_called_once_with()
+        open_browser.assert_called_once_with(snapshot.as_uri(), new=2)
 
     def test_launcher_reports_browser_failure_and_provides_file_path(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            snapshot = Path(temporary_directory) / "index.html"
+            with (
+                mock.patch(
+                    "router.dashboard.create_dashboard_snapshot",
+                    return_value=snapshot,
+                ),
+                mock.patch("router.dashboard.webbrowser.open", return_value=False),
+                mock.patch("builtins.print") as print_message,
+            ):
+                self.assertEqual(run_dashboard(), 1)
+
+        self.assertIn(str(snapshot), print_message.call_args.args[0])
+
+    def test_snapshot_failure_opens_static_file_import_fallback(self):
         with (
-            mock.patch("router.dashboard.webbrowser.open", return_value=False),
+            mock.patch(
+                "router.dashboard.create_dashboard_snapshot",
+                side_effect=OSError("snapshot directory is unavailable"),
+            ),
+            mock.patch(
+                "router.dashboard.webbrowser.open", return_value=True
+            ) as open_browser,
             mock.patch("builtins.print") as print_message,
         ):
-            self.assertEqual(run_dashboard(), 1)
+            self.assertEqual(run_dashboard(), 0)
 
-        self.assertIn(str(STATIC_DASHBOARD_FILE), print_message.call_args.args[0])
+        open_browser.assert_called_once_with(STATIC_DASHBOARD_FILE.as_uri(), new=2)
+        self.assertIn("file-import fallback", print_message.call_args.args[0])
 
-    def test_static_dashboard_uses_local_assets_and_manual_file_refresh(self):
+    def test_snapshot_embeds_local_sources_and_escapes_script_content(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            metrics_file = directory / "metrics.jsonl"
+            metrics_text = json.dumps({
+                **self._event(),
+                "note": "</script><script>window.injected = true</script>",
+            }) + "\n"
+            metrics_file.write_text(metrics_text, encoding="utf-8")
+            telemetry_file = directory / "telemetry.jsonl"
+            telemetry_text = json.dumps({"request_id": "one", "cache_hit": True}) + "\n"
+            telemetry_file.write_text(telemetry_text, encoding="utf-8")
+            pricing_file = self._pricing_file(directory)
+            output_directory = directory / "snapshot"
+
+            snapshot = create_dashboard_snapshot(
+                metrics_file=metrics_file,
+                telemetry_file=telemetry_file,
+                pricing_file=pricing_file,
+                output_directory=output_directory,
+            )
+            html = snapshot.read_text(encoding="utf-8")
+            copied_assets = {
+                asset: (snapshot.parent / asset).read_bytes()
+                for asset in ("dashboard.js", "dashboard.css")
+            }
+
+        match = re.search(
+            r'<script id="dashboard-bootstrap" type="application/json">(.*?)</script>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        bootstrap = json.loads(match.group(1))
+        self.assertEqual(bootstrap["metricsText"], metrics_text)
+        self.assertEqual(bootstrap["telemetryText"], telemetry_text)
+        self.assertEqual(bootstrap["sourceNames"], [
+            "Metrics: metrics.jsonl",
+            "Telemetry: telemetry.jsonl",
+            "Pricing: pricing.yaml",
+        ])
+        self.assertNotIn("</script><script>", html)
+        for asset, copied_content in copied_assets.items():
+            self.assertEqual(
+                copied_content,
+                STATIC_DASHBOARD_FILE.with_name(asset).read_bytes(),
+            )
+
+    def test_snapshot_uses_configured_paths_and_handles_empty_history(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            directory = Path(temporary_directory)
+            metrics_file = directory / "missing-metrics.jsonl"
+            telemetry_file = directory / "missing-telemetry.jsonl"
+            pricing_file = self._pricing_file(directory)
+            with (
+                mock.patch.object(
+                    dashboard_module, "metrics_path", return_value=metrics_file
+                ),
+                mock.patch.object(
+                    dashboard_module,
+                    "default_telemetry_path",
+                    return_value=telemetry_file,
+                ),
+                mock.patch.object(
+                    dashboard_module, "DEFAULT_PRICING_FILE", pricing_file
+                ),
+            ):
+                snapshot = create_dashboard_snapshot(
+                    output_directory=directory / "snapshot"
+                )
+                html = snapshot.read_text(encoding="utf-8")
+        match = re.search(
+            r'<script id="dashboard-bootstrap" type="application/json">(.*?)</script>',
+            html,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(match)
+        bootstrap = json.loads(match.group(1))
+        self.assertIsNone(bootstrap["metricsText"])
+        self.assertIsNone(bootstrap["telemetryText"])
+        self.assertEqual(bootstrap["sourceNames"], ["Pricing: pricing.yaml"])
+        self.assertIn('id="history-empty-state"', html)
+        self.assertNotIn("manual-estimate", html)
+
+    def test_static_dashboard_keeps_local_file_import_fallback(self):
         html = STATIC_DASHBOARD_FILE.read_text(encoding="utf-8")
         javascript = STATIC_DASHBOARD_FILE.with_name("dashboard.js").read_text(
             encoding="utf-8"
@@ -105,7 +222,10 @@ models:
         self.assertIn('data-file-role="pricing"', html)
         self.assertIn('href="dashboard.css"', html)
         self.assertIn('src="dashboard.js"', html)
+        self.assertIn('id="dashboard-bootstrap"', html)
         self.assertIn('id="refresh-button"', html)
+        self.assertIn('id="history-empty-state"', html)
+        self.assertNotIn("manual-estimate", html)
         self.assertIn('addEventListener("drop"', javascript)
         self.assertIn("selectedFiles.metrics.text()", javascript)
         self.assertNotIn("fetch(", javascript)

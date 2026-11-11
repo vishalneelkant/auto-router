@@ -242,6 +242,9 @@ h2 { margin-bottom: 0; font-size: 17px; letter-spacing: -.02em; }
 .status-line[data-state="error"] { color: #aa3b46; }
 .status-line[data-state="success"] { color: #167c62; }
 
+.history-empty-state { margin-bottom: 18px; border-color: #e8e5fb; box-shadow: none; }
+.history-empty-state h2 { margin-bottom: 8px; }
+
 .metric-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

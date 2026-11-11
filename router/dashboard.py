@@ -1,16 +1,93 @@
 from __future__ import annotations
 
+import json
+import shutil
 import sys
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .gain import DEFAULT_PRICING_FILE, build_report_from_files
+from .compat import default_data_root, env_value
+from .gain import DEFAULT_PRICING_FILE, build_report_from_files, metrics_path
+from .telemetry import telemetry_path as default_telemetry_path
 
 
 USD_PER_CREDIT = 0.01
 STATIC_DASHBOARD_FILE = Path(__file__).resolve().parent / "static" / "index.html"
+_BOOTSTRAP_MARKER = '<script id="dashboard-bootstrap" type="application/json"></script>'
+
+
+def _dashboard_output_directory() -> Path:
+    configured = env_value("AUTO_ROUTER_DATA_DIR")
+    root = Path(configured).expanduser() if configured else default_data_root()
+    return root / "dashboard"
+
+
+def _read_dashboard_source(path: Path, label: str, warnings: list[str]) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeError) as exc:
+        warnings.append(f"Could not read local {label} file '{path.name}': {exc}")
+        return None
+
+
+def create_dashboard_snapshot(
+    *,
+    metrics_file: Path | None = None,
+    telemetry_file: Path | None = None,
+    pricing_file: Path | None = None,
+    output_directory: Path | None = None,
+) -> Path:
+    metrics_file = metrics_file or metrics_path()
+    telemetry_file = telemetry_file or default_telemetry_path()
+    pricing_file = pricing_file or DEFAULT_PRICING_FILE
+
+    load_warnings: list[str] = []
+    metrics_text = _read_dashboard_source(metrics_file, "metrics", load_warnings)
+    telemetry_text = _read_dashboard_source(telemetry_file, "telemetry", load_warnings)
+    pricing_text = _read_dashboard_source(pricing_file, "pricing", load_warnings)
+    source_names = [
+        f"{label}: {path.name}"
+        for label, path, text in (
+            ("Metrics", metrics_file, metrics_text),
+            ("Telemetry", telemetry_file, telemetry_text),
+            ("Pricing", pricing_file, pricing_text),
+        )
+        if text is not None
+    ]
+    bootstrap = {
+        "metricsText": metrics_text,
+        "telemetryText": telemetry_text,
+        "pricingText": pricing_text,
+        "sourceNames": source_names,
+        "loadWarnings": load_warnings,
+    }
+
+    html = STATIC_DASHBOARD_FILE.read_text(encoding="utf-8")
+    if _BOOTSTRAP_MARKER not in html:
+        raise ValueError(f"Dashboard template is missing {_BOOTSTRAP_MARKER!r}.")
+    bootstrap_json = (
+        json.dumps(bootstrap, ensure_ascii=True)
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("&", "\\u0026")
+    )
+    html = html.replace(
+        _BOOTSTRAP_MARKER,
+        _BOOTSTRAP_MARKER.replace("</script>", f"{bootstrap_json}</script>"),
+        1,
+    )
+
+    directory = (output_directory or _dashboard_output_directory()).resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    for asset in ("dashboard.js", "dashboard.css"):
+        shutil.copyfile(STATIC_DASHBOARD_FILE.with_name(asset), directory / asset)
+    snapshot = directory / "index.html"
+    snapshot.write_text(html, encoding="utf-8")
+    return snapshot
 
 
 def dashboard_payload(
@@ -82,6 +159,15 @@ def run_dashboard() -> int:
         print(f"Dashboard file not found: {dashboard_file}", file=sys.stderr)
         return 1
 
+    try:
+        dashboard_file = create_dashboard_snapshot()
+    except (OSError, UnicodeError, ValueError) as exc:
+        print(
+            f"Could not prepare a local dashboard snapshot: {exc}. "
+            "Opening the file-import fallback.",
+            file=sys.stderr,
+        )
+
     address = dashboard_file.as_uri()
     try:
         opened = webbrowser.open(address, new=2)
@@ -101,6 +187,7 @@ def run_dashboard() -> int:
 __all__ = [
     "STATIC_DASHBOARD_FILE",
     "USD_PER_CREDIT",
+    "create_dashboard_snapshot",
     "dashboard_payload",
     "run_dashboard",
 ]

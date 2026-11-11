@@ -96,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--gains",
         action="store_true",
-        help="Open the static router savings dashboard.",
+        help="Open the dashboard with local router history.",
     )
     subparsers = parser.add_subparsers(dest="command")
 

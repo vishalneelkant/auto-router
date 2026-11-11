@@ -6,6 +6,7 @@
   <meta name="color-scheme" content="light">
   <title>Auto Router · Savings</title>
   <link rel="stylesheet" href="dashboard.css">
+  <script id="dashboard-bootstrap" type="application/json"></script>
   <script src="dashboard.js" defer></script>
 </head>
 <body>
@@ -25,20 +26,20 @@
           <h1 id="page-title">Savings overview</h1>
           <p class="subtitle">Explore estimated savings from your local Auto Router history.</p>
         </div>
-        <div class="privacy-note"><span class="privacy-dot" aria-hidden="true"></span>Files stay in this browser</div>
+        <div class="privacy-note"><span class="privacy-dot" aria-hidden="true"></span>Data stays on this device</div>
       </section>
 
       <section class="panel source-panel" aria-labelledby="source-title">
         <div class="panel-heading">
           <div>
             <p class="eyebrow">LOCAL DATA</p>
-            <h2 id="source-title">Choose your report files</h2>
+            <h2 id="source-title">Data sources</h2>
           </div>
           <button id="refresh-button" class="button button-primary" type="button" disabled>
             <span aria-hidden="true">↻</span> Refresh dashboard
           </button>
         </div>
-        <p class="section-copy">Select or drop your metrics, optional telemetry, and model pricing files. Nothing is uploaded.</p>
+        <p class="section-copy">The <code>auto-router --gains</code> launch loads local history automatically. To review another report, select or drop metrics, optional telemetry, and pricing files. Nothing is uploaded.</p>
         <div class="file-grid">
           <label class="file-drop" for="metrics-file" data-file-role="metrics">
             <span class="file-icon" aria-hidden="true">↥</span>
@@ -63,8 +64,13 @@
           </label>
         </div>
         <div id="refresh-status" class="status-line" role="status" aria-live="polite">
-          Choose the metrics and pricing files, then refresh to calculate savings.
+          No local history found. Choose files above to load a report.
         </div>
+      </section>
+
+      <section id="history-empty-state" class="panel history-empty-state" hidden aria-live="polite">
+        <h2>No local Auto Router history found</h2>
+        <p class="section-copy">Run Auto Router to create history, or select report files above. The dashboard does not invent or prefill values.</p>
       </section>
 
       <section class="metric-grid" aria-label="Savings summary">
