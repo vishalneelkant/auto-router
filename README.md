@@ -9,6 +9,9 @@ review, application, and verification.
 
 ## Release highlights
 
+**Release 0.3.2** adds an interactive savings dashboard for reviewing historical
+estimated routing savings from the standalone `auto-router` command.
+
 **Release 0.3.1** adds portable graph MCP packaging for current Copilot clients,
 path-safe Copilot hooks, explicit graph-launch failure diagnostics, and
 Windows/Linux regression coverage. GUI plugin/MCP discovery is user-confirmed;
