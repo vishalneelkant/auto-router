@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "auto-router",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Context-aware routing for Copilot CLI and Claude Code"
 }
