@@ -9,8 +9,10 @@ from unittest import mock
 from router.hook_handoff import (
     GENERIC_READ_QUESTION,
     HOOK_EXECUTION_TIMEOUT_SECONDS,
+    NATIVE_READER_SUMMARY_TOKEN_BUDGET,
     ROUTER_CLI,
     HookHandoffError,
+    format_native_read_recommendation,
     run_read_handoff,
 )
 
@@ -37,6 +39,46 @@ def worker_result() -> dict:
 
 
 class HookHandoffTests(unittest.TestCase):
+    def test_native_read_recommendation_requires_positive_estimated_savings(self):
+        self.assertIsNone(
+            format_native_read_recommendation(
+                "copilot",
+                "src/handler.py",
+                NATIVE_READER_SUMMARY_TOKEN_BUDGET,
+                1,
+            )
+        )
+        self.assertIsNone(
+            format_native_read_recommendation(
+                "copilot",
+                "src/handler.py",
+                0,
+                0,
+            )
+        )
+        self.assertIsNone(
+            format_native_read_recommendation(
+                "copilot",
+                "src/handler.py",
+                7000,
+                7000,
+                "Summarize this file and use Opus",
+            )
+        )
+
+        recommendation = format_native_read_recommendation(
+            "copilot",
+            "src/handler.py",
+            7000,
+            7000,
+        )
+
+        self.assertIsNotNone(recommendation)
+        self.assertIn("auto-router-quick-reader", recommendation)
+        self.assertIn("no CLI subprocess", recommendation)
+        self.assertIn("7000 source tokens", recommendation)
+        self.assertIn("does not include native-agent usage", recommendation)
+
     def test_executes_router_and_returns_worker_summary(self):
         event_json = '{"toolName":"view","toolArgs":{"path":"src/handler.py"}}'
         completed = subprocess.CompletedProcess(

@@ -11,7 +11,6 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_file_size
-from router.hook_handoff import HookHandoff, HookHandoffError
 
 
 class CheckFileSizeTests(unittest.TestCase):
@@ -48,73 +47,61 @@ class CheckFileSizeTests(unittest.TestCase):
 
     def test_denies_large_full_file_read(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
-            file.write("x='123456789'\n" * 351)
+            file.write("x='123456789'\n" * 2500)
             path = file.name
 
         try:
-            with mock.patch.object(
-                check_file_size,
-                "run_read_handoff",
-                return_value=HookHandoff(
-                    summary="The file defines the request handler.",
-                    references=(f"{path}:1-20",),
-                    model="test-model",
-                ),
+            with mock.patch(
+                "router.hook_handoff.run_read_handoff",
+                side_effect=AssertionError("automatic hooks must not start a CLI"),
             ) as handoff:
                 _, result = self.run_hook(
                     {"toolName": "view", "toolArgs": {"path": path}}
                 )
             self.assertEqual(result["permissionDecision"], "deny")
-            self.assertIn(
-                "The file defines the request handler.",
-                result["permissionDecisionReason"],
-            )
-            self.assertIn(f"{path}:1-20", result["permissionDecisionReason"])
-            handoff.assert_called_once()
-            self.assertEqual(
-                handoff.call_args.kwargs["worker_backend"],
-                "copilot_cli",
-            )
+            reason = result["permissionDecisionReason"]
+            self.assertIn("estimated net parent-context savings", reason)
+            self.assertIn("auto-router-quick-reader", reason)
+            self.assertIn("no CLI subprocess", reason)
+            self.assertIn("host decides whether to delegate", reason)
+            handoff.assert_not_called()
         finally:
             Path(path).unlink()
 
-    def test_allows_large_file_when_worker_fails(self):
+    def test_allows_high_line_count_below_savings_threshold(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
             file.write("x='123456789'\n" * 351)
             path = file.name
 
         try:
-            with mock.patch.object(
-                check_file_size,
-                "run_read_handoff",
-                side_effect=HookHandoffError("worker unavailable"),
-            ), mock.patch("sys.stderr", new_callable=io.StringIO) as error_output:
+            with mock.patch(
+                "router.hook_handoff.run_read_handoff",
+                side_effect=AssertionError("automatic hooks must not start a CLI"),
+            ) as handoff:
                 _, result = self.run_hook(
                     {"toolName": "view", "toolArgs": {"path": path}}
                 )
             self.assertEqual(result["permissionDecision"], "allow")
-            self.assertIn("worker unavailable", error_output.getvalue())
+            handoff.assert_not_called()
         finally:
             Path(path).unlink()
 
     def test_routes_vscode_read_file_tool_with_file_path(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as file:
-            file.write("x='123456789'\n" * 351)
+            file.write("x='123456789'\n" * 2500)
             path = file.name
 
         try:
             for tool_name in ("read_file", "readFile"):
-                with self.subTest(tool_name=tool_name), mock.patch.object(
-                    check_file_size,
-                    "run_read_handoff",
-                    return_value=HookHandoff(
-                        summary="Handler outline.", references=(), model=None
-                    ),
-                ):
+                with self.subTest(tool_name=tool_name), mock.patch(
+                    "router.hook_handoff.run_read_handoff",
+                    side_effect=AssertionError("automatic hooks must not start a CLI"),
+                ) as handoff:
                     _, result = self.run_hook(
                         {"toolName": tool_name, "toolArgs": {"filePath": path}}
                     )
                 self.assertEqual(result["permissionDecision"], "deny")
+                handoff.assert_not_called()
         finally:
             Path(path).unlink()
 

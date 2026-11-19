@@ -11,11 +11,17 @@ from . import prompt_context
 from .compat import UTF8_TEXT_KWARGS, utf8_child_environment
 from .contracts import SCHEMA_VERSION
 from .parent_model import detect_parent_model
+from .selection import (
+    ProfileRecommendation,
+    format_profile_hint,
+    has_explicit_model_choice,
+)
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 ROUTER_CLI = PLUGIN_ROOT / "router" / "cli.py"
 HOOK_EXECUTION_TIMEOUT_SECONDS = 145
+NATIVE_READER_SUMMARY_TOKEN_BUDGET = 256
 GENERIC_READ_QUESTION = (
     "Return a compact outline: one line per key declaration or section as "
     "'L<start>-L<end> <name>: <purpose>', then any important caveats. "
@@ -161,3 +167,49 @@ def format_handoff_reason(handoff: HookHandoff) -> str:
         "with a targeted view if exact code is required."
     )
     return "\n\n".join(sections)
+
+
+def format_native_read_recommendation(
+    host: str,
+    path: str,
+    source_tokens: int,
+    minimum_source_tokens: int,
+    task_prompt: str | None = None,
+) -> str | None:
+    """Recommend a native reader only for positive estimated context savings."""
+    if source_tokens < minimum_source_tokens or (
+        task_prompt and has_explicit_model_choice(task_prompt)
+    ):
+        return None
+
+    recommendation = ProfileRecommendation(
+        "quick",
+        "quick-reader",
+        "the full-file read is large enough to benefit from a compact native-agent summary",
+    )
+    profile_hint = format_profile_hint(host, recommendation)
+    recommendation_tokens = max(1, (len(profile_hint) + 3) // 4)
+    estimated_net_savings = (
+        source_tokens
+        - NATIVE_READER_SUMMARY_TOKEN_BUDGET
+        - recommendation_tokens
+    )
+    if estimated_net_savings <= 0:
+        return None
+
+    return "\n\n".join(
+        (
+            "Auto Router blocked this full-file read because its estimated net "
+            f"parent-context savings are {estimated_net_savings} tokens "
+            f"({source_tokens} source tokens - "
+            f"{NATIVE_READER_SUMMARY_TOKEN_BUDGET} summary tokens - "
+            f"{recommendation_tokens} recommendation tokens).",
+            f"File: {path}",
+            profile_hint,
+            "If you delegate, request a summary of at most "
+            f"{NATIVE_READER_SUMMARY_TOKEN_BUDGET} tokens with relevant line ranges. "
+            "The host decides whether to delegate; this estimate does not include "
+            "native-agent usage or guarantee end-to-end token savings. Use targeted "
+            "reads for exact details rather than retrying the full-file read.",
+        )
+    )

@@ -9,10 +9,9 @@ Hook policy:
 - Allow non-view tools unchanged.
 - Allow targeted reads of large files.
 - Allow missing/unreadable files so Copilot can return its normal tool error.
-- Allow files with <= 350 lines.
-- Route larger full-file reads to the bulk-reader and deny the original read
-  only when a validated worker summary is returned.
-- Allow the original read if worker dispatch fails.
+- Allow full-file reads below the estimated net-savings threshold.
+- Recommend a native quick-reader for sufficiently large reads without
+  starting a worker CLI subprocess.
 """
 
 from __future__ import annotations
@@ -31,10 +30,8 @@ from router.compat import COPILOT_READ_TOOL_NAMES, configure_utf8_stdio, env_val
 from router.context import ContextCollector
 from router.contracts import Operation, Risk, RouteRequest
 from router.hook_handoff import (
-    HookHandoffError,
-    format_handoff_reason,
+    format_native_read_recommendation,
     read_hook_context,
-    run_read_handoff,
 )
 from router.policy import DeterministicPolicyRouter
 from router.registry import CapabilityRegistry
@@ -286,23 +283,17 @@ def main() -> int:
         if decision.capability.name != "bulk-reader":
             return allow()
 
-        try:
-            task, parent_model, parent_source = read_hook_context(event)
-            handoff = run_read_handoff(
-                json.dumps(event),
-                worker_backend="copilot_cli",
-                question=task,
-                parent_model=parent_model,
-                parent_model_source=parent_source,
-            )
-        except HookHandoffError as exc:
-            print(
-                f"[auto-router: worker unavailable; allowing full-file read: {exc}]",
-                file=sys.stderr,
-            )
+        task, _, _ = read_hook_context(event)
+        reason = format_native_read_recommendation(
+            "copilot",
+            str(path),
+            collected.routing_context.token_count,
+            decision.capability.policy.token_threshold,
+            task,
+        )
+        if reason is None:
             return allow()
-
-        return deny(format_handoff_reason(handoff))
+        return deny(reason)
 
     except Exception as exc:
         # Never block a read because the router failed; a denied read wastes a turn.

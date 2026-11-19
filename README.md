@@ -31,7 +31,7 @@ files still require parent review, application, and verification.
 | Feature | Current behavior |
 | --- | --- |
 | Native agent guidance | Conservative quick/standard/deep recommendations; enabled by default |
-| Automatic full-file read handoff | Calls a worker only when eligible; suppresses the original read only after a validated summary succeeds |
+| Automatic full-file read guidance | Recommends a host-native quick-reader only when estimated parent-context token savings are positive; starts no worker subprocess |
 | Bulk-writer | Reference-grounded generation of candidates only; recommendations require explicit opt-in |
 | Candidate batches | Exact target matching, path validation, and independent input/output budgets |
 | Graph and parallel routes | Structured actions for the parent, not automatic nested execution |
@@ -56,7 +56,9 @@ failure or a finding that the plugin is malicious. Claude says Warn means it
 could not fully verify the uploaded content; it is not guaranteed to disappear
 after metadata or code changes. This plugin intentionally includes hooks that
 run local Python commands and a local graph MCP server. Eligible full-file reads
-may also be handed to the authenticated Claude Code worker CLI. Review these
+may receive a host-native quick-reader recommendation. The separate
+bulk-reader skill and explicit worker routes may invoke the authenticated
+Claude Code worker CLI. Review these
 behaviors and the source before enabling the plugin. A Chat-only package without
 hooks or the local MCP server would have fewer automatic capabilities, but would
 not provide Auto Router's read-routing or graph features.
@@ -225,9 +227,9 @@ files as the source of truth.
 
 1. Install for your CLI host, authenticate its worker CLI, and restart the host.
 2. Open the **target repository**, not the plugin checkout, for normal work.
-3. Ask a focused question. Native guidance may recommend an agent; eligible
-   full-file reads can automatically return a worker summary. Bounded reads stay
-   normal, and a failed worker allows the original read.
+3. Ask a focused question. Native guidance may recommend an agent; sufficiently
+   large full-file reads recommend the native quick-reader when estimated
+   parent-context savings are positive. Bounded and smaller reads stay normal.
 4. For predictable generation, explicitly invoke bulk-writer with real
    references and targets (see [Delegated Writes](#delegated-writes)). Review,
    apply, and validate candidates yourself; no worker writes source files.
@@ -269,11 +271,12 @@ claude --plugin-dir "C:\path\to\auto-router"
 ```
 
 The native hooks cover Copilot's `view` and Claude Code's `Read`. Small files and
-targeted line ranges are left to the host. Full-file reads use the shared policy:
-bulk-reader thresholds are over 350 lines, at least 3 files, or approximately
-7,000 tokens, with a configured **1,000-token minimum**. These are policy gates,
-not a promise that every file over 350 lines routes; risk, context, path, and
-other eligibility checks still apply.
+targeted line ranges are left to the host. The automatic hook adds a
+conservative **7,000 estimated source-token** threshold before recommending
+the native reader; line count alone no longer routes small files. Explicit
+`bulk-reader` CLI routes retain their configured 350-line, 3-file, or
+7,000-token size gates and 1,000-token minimum. Risk and other eligibility
+checks still apply.
 
 ## Routing Engine
 
@@ -310,20 +313,22 @@ Both commands emit one versioned JSON object. Result kinds are:
 
 The parent retains debugging, architectural judgment, precise edits, high-risk or sensitive work, applying generated code, and final verification.
 
-## Automatic preToolUse Handoff
+## Native Full-File Read Guidance
 
-When either host's pre-tool hook detects a qualifying full-file read, it invokes
-the `bulk-reader` worker. The question uses recent prompt context when available,
-otherwise a generic file-summary request. Only after validated success does the
-hook deny the original read and return the summary and references in the
-permission-denial reason for the parent to use. The parent should not retry the
-full-file read; it can request targeted lines if the summary is insufficient.
-Copilot events use `toolName: "view"` and `toolArgs`; Claude Code events use
-`tool_name: "Read"` and `tool_input.file_path`. The router selects the matching
-worker backend. This is automatic execution, not a deny-only instruction to
-manually dispatch another worker.
+When either host's pre-tool hook detects a qualifying full-file read, it
+estimates parent-context tokens avoided after reserving a 256-token summary and
+the recommendation text. Only a positive estimate causes the hook to deny the
+full-file read and recommend the host-native `quick-reader` agent. The host
+decides whether to delegate, and the message asks for a concise summary with
+line references; targeted reads remain available for exact details. Native
+agent usage is not observable by the hook, so this estimate is not a guarantee
+of end-to-end token savings.
 
-If the worker CLI is unavailable, times out, returns an error, or produces an unusable result, the hook logs the failure and allows the original read instead of blocking it. Hook timeouts are set to 150 seconds to exceed the bulk-reader's 120-second worker timeout.
+The pre-tool hook does not invoke a worker CLI subprocess. If the estimate is
+unknown or non-positive, or if the router encounters an error, the original
+read is allowed. Copilot events use `toolName: "view"` and `toolArgs`; Claude
+Code events use `tool_name: "Read"` and `tool_input.file_path`. Explicit router
+CLI commands and other worker routes remain available separately.
 
 ## Automatic Native Profile Guidance
 
@@ -393,7 +398,9 @@ Bash:
 python3 ./router/cli.py execute --request-file - --question "<the user's current task/question>" < hook-event.json
 ```
 
-For direct CLI use, consume the validated result or fallback. Do not retry a full-file read that a hook successfully routed.
+For direct CLI use, consume the validated result or fallback. When a pre-tool
+hook recommends the native reader, do not retry the full-file read; use the
+native agent or request targeted lines.
 
 ### Deterministic routes
 
@@ -407,7 +414,9 @@ For direct CLI use, consume the validated result or fallback. Do not retry a ful
 
 Thresholds, timeouts, result schemas, risk ceilings, and execution kinds are configured in `config/capabilities.yaml`.
 
-The skill descriptions advertise these activation cases to the host. The automatic read hook is separate: it only intercepts qualifying full-file reads and does not invoke `bulk-writer`.
+The skill descriptions advertise these activation cases to the host. The
+automatic read hook is separate: it only recommends the native quick-reader for
+qualifying full-file reads and does not invoke a worker or `bulk-writer`.
 
 ## Delegated Reads
 
@@ -619,8 +628,8 @@ concurrency, and metrics controls are described in their sections.
 | --- | --- |
 | Repository clone/install fails | Confirm explicit read access, `gh auth status`, SSO, and `git ls-remote` |
 | Worker unavailable or authentication expired | Check Python/PyYAML and selected CLI on the actual host's PATH; renew with `copilot login` or `claude auth login` |
-| Full-file read remains normal | May be below the 1,000-token minimum, ineligible, or a worker failure; inspect telemetry rather than forcing delegation |
-| Validated read summary replaced a read | Use the summary and targeted line reads; do not retry the same full-file read |
+| Full-file read remains normal | May be below the automatic hook's 7,000-token threshold, ineligible, or fail the net-savings estimate; inspect telemetry rather than forcing delegation |
+| Native reader recommendation replaced a read | Decide whether to delegate; otherwise request targeted lines instead of retrying the full-file read |
 | Writer falls back | Check references, risk, generation-only scope, exact targets, and independent input/output bounds |
 | PowerShell blocks a wrapper | Use the per-invocation `-ExecutionPolicy Bypass -File` example, not a persistent policy change |
 | GUI plugin discovery or hooks fail | Check active harness, plugin source, duplicate registrations, runtime PATH and host diagnostics using the smoke checklist; portable packaging does not establish actual GUI certification |

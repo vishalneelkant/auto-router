@@ -273,14 +273,15 @@ class DeterministicPolicyRouter:
     def _bulk_reader_route(self, request: RouteRequest) -> RouteResult | None:
         if request.operation not in {Operation.READ, Operation.SEARCH, Operation.REVIEW}:
             return None
-        if not (
-            request.context.file_count >= 3
-            or request.context.line_count > 350
-            or request.context.token_count >= 7000
-        ):
-            return None
 
         capability = self._get_capability("bulk-reader")
+        policy = capability.policy
+        if not (
+            request.context.file_count >= policy.file_threshold
+            or request.context.line_count > policy.line_threshold
+            or request.context.token_count >= policy.token_threshold
+        ):
+            return None
         if not self._is_eligible(capability, request, require_reference_match=False):
             return None
 

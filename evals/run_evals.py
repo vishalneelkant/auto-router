@@ -68,11 +68,6 @@ def run_hook_case(case: dict[str, Any], fixture: Path) -> tuple[bool, str]:
     }
     environment = {"AUTO_ROUTER_NESTED": "1"} if case.get("nested_worker") else {}
     output = io.StringIO()
-    handoff_result = mock.Mock(
-        summary="Auto Router evaluation summary.",
-        references=("fixture.py:1-12",),
-        model="eval-fake-model",
-    )
     with mock.patch.dict(
         os.environ,
         environment,
@@ -81,10 +76,9 @@ def run_hook_case(case: dict[str, Any], fixture: Path) -> tuple[bool, str]:
         sys,
         "stdin",
         io.StringIO(json.dumps(event)),
-    ), mock.patch.object(
-        check_file_size,
-        "run_read_handoff",
-        return_value=handoff_result,
+    ), mock.patch(
+        "router.hook_handoff.run_read_handoff",
+        side_effect=AssertionError("automatic hooks must not start a CLI"),
     ), redirect_stdout(output):
         check_file_size.main()
 

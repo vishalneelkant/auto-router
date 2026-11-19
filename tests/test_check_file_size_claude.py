@@ -13,7 +13,6 @@ SCRIPTS_DIR = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import check_file_size_claude
-from router.hook_handoff import HookHandoff, HookHandoffError
 
 
 class CheckFileSizeClaudeTests(unittest.TestCase):
@@ -60,58 +59,39 @@ class CheckFileSizeClaudeTests(unittest.TestCase):
         self.assertEqual(exit_code, 0)
         self.assertIsNone(result)
 
-    def test_denies_large_full_file_read_with_claude_schema(self):
-        path = self.make_file(351)
-        with mock.patch.object(
-            check_file_size_claude,
-            "run_read_handoff",
-            return_value=HookHandoff(
-                summary="The file contains the session entry point.",
-                references=(f"{path}:1-15",),
-                model="test-model",
-            ),
+    def test_denies_large_full_file_read_with_native_agent_recommendation(self):
+        path = self.make_file(2500)
+        with mock.patch(
+            "router.hook_handoff.run_read_handoff",
+            side_effect=AssertionError("automatic hooks must not start a CLI"),
         ) as handoff:
             exit_code, result = self.run_hook(
                 {"tool_name": "Read", "tool_input": {"file_path": str(path)}}
             )
         self.assertEqual(exit_code, 0)
-        self.assertEqual(set(result), {"hookSpecificOutput"})
-        hook_output = result["hookSpecificOutput"]
+        reason = result["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertEqual(
-            set(hook_output),
-            {
-                "hookEventName",
-                "permissionDecision",
-                "permissionDecisionReason",
-            },
+            result["hookSpecificOutput"]["permissionDecision"],
+            "deny",
         )
-        self.assertEqual(hook_output["hookEventName"], "PreToolUse")
-        self.assertEqual(hook_output["permissionDecision"], "deny")
-        self.assertIn(
-            "The file contains the session entry point.",
-            hook_output["permissionDecisionReason"],
-        )
-        self.assertIn(f"{path}:1-15", hook_output["permissionDecisionReason"])
-        self.assertIn("targeted view", hook_output["permissionDecisionReason"])
-        handoff.assert_called_once()
-        self.assertEqual(
-            handoff.call_args.kwargs["worker_backend"],
-            "claude_code_cli",
-        )
+        self.assertIn("estimated net parent-context savings", reason)
+        self.assertIn("auto-router:quick-reader", reason)
+        self.assertIn("no CLI subprocess", reason)
+        self.assertIn("host decides whether to delegate", reason)
+        handoff.assert_not_called()
 
-    def test_allows_large_file_when_worker_fails(self):
+    def test_allows_high_line_count_below_savings_threshold(self):
         path = self.make_file(351)
-        with mock.patch.object(
-            check_file_size_claude,
-            "run_read_handoff",
-            side_effect=HookHandoffError("worker unavailable"),
-        ), mock.patch("sys.stderr", new_callable=io.StringIO) as error_output:
+        with mock.patch(
+            "router.hook_handoff.run_read_handoff",
+            side_effect=AssertionError("automatic hooks must not start a CLI"),
+        ) as handoff:
             exit_code, result = self.run_hook(
                 {"tool_name": "Read", "tool_input": {"file_path": str(path)}}
             )
         self.assertEqual(exit_code, 0)
         self.assertIsNone(result)
-        self.assertIn("worker unavailable", error_output.getvalue())
+        handoff.assert_not_called()
 
     def test_allows_bounded_reads_of_large_files(self):
         path = self.make_file(500)

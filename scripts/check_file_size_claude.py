@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize large Claude Code Read calls using auto-router's shared policy."""
+"""Recommend a native reader for large Claude Code Read calls."""
 
 from __future__ import annotations
 
@@ -16,10 +16,8 @@ from router.compat import configure_utf8_stdio, env_value
 from router.context import ContextCollector
 from router.contracts import Operation, Risk, RouteRequest
 from router.hook_handoff import (
-    HookHandoffError,
-    format_handoff_reason,
+    format_native_read_recommendation,
     read_hook_context,
-    run_read_handoff,
 )
 from router.policy import DeterministicPolicyRouter
 from router.registry import CapabilityRegistry
@@ -119,23 +117,17 @@ def main() -> int:
         if decision.capability.name != "bulk-reader":
             return allow()
 
-        try:
-            task, parent_model, parent_source = read_hook_context(event)
-            handoff = run_read_handoff(
-                json.dumps(event),
-                worker_backend="claude_code_cli",
-                question=task,
-                parent_model=parent_model,
-                parent_model_source=parent_source,
-            )
-        except HookHandoffError as exc:
-            print(
-                f"[auto-router: worker unavailable; allowing full-file read: {exc}]",
-                file=sys.stderr,
-            )
+        task, _, _ = read_hook_context(event)
+        reason = format_native_read_recommendation(
+            "claude",
+            str(path),
+            collected.routing_context.token_count,
+            decision.capability.policy.token_threshold,
+            task,
+        )
+        if reason is None:
             return allow()
-
-        return deny(format_handoff_reason(handoff))
+        return deny(reason)
 
     except Exception as exc:
         # Never block a read because the router failed; a denied read wastes a turn.

@@ -205,6 +205,11 @@ def profile_for(host: str, tier: str) -> NativeProfile:
         ) from exc
 
 
+def has_explicit_model_choice(prompt: str) -> bool:
+    """Return whether a prompt explicitly names a model or effort setting."""
+    return bool(_EXPLICIT_MODEL.search(prompt.strip()))
+
+
 def recommend_profile(
     prompt: str, *, writer_enabled: bool | None = None
 ) -> ProfileRecommendation | None:
@@ -214,7 +219,7 @@ def recommend_profile(
         return None
     if _RISK_OR_DEBUG.search(normalized_prompt):
         return None
-    if _EXPLICIT_MODEL.search(normalized_prompt):
+    if has_explicit_model_choice(normalized_prompt):
         return None
     if _AMBIGUOUS.search(normalized_prompt):
         return None

@@ -8,8 +8,15 @@
       "expected_decision": "allow"
     },
     {
-      "name": "large-full-read-denied",
+      "name": "line-count-only-full-read-allowed",
       "lines": 351,
+      "tool_name": "view",
+      "tool_args": {},
+      "expected_decision": "allow"
+    },
+    {
+      "name": "large-token-full-read-denied",
+      "lines": 1300,
       "tool_name": "view",
       "tool_args": {},
       "expected_decision": "deny"

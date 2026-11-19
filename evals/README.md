@@ -11,7 +11,8 @@ python .\evals\run_evals.py
 
 The suite covers:
 
-- `view` hook allow/deny behavior at and around the 350-line threshold.
+- `view` hook behavior for line-count-only files and the 7,000-token native-reader
+  recommendation threshold, without starting a worker CLI subprocess.
 - Targeted-read, non-view, and nested-worker bypass behavior.
 - Deterministic capability selection for `bulk-reader`, `bulk-writer`,
   `knowledge-graph`, and primary-model fallback.
