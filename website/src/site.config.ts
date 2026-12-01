@@ -9,12 +9,12 @@ export const SITE = {
     "Context-aware routing for GitHub Copilot CLI and Claude Code: keep large reads and " +
     "repetitive generation off your expensive model, with reviewable decisions.",
   version: "0.3.4",
-  repoUrl: "https://github.com/Vishal-Neelkanth_teradata/auto-router",
+  repoUrl: "https://github.com/vishalneelkant/auto-router",
   contactEmail: "hello@auto-router.in",
   contactEndpoint: "/api/contact",
   // Set LinkedIn / X profile URLs when they exist; empty values are not rendered.
   social: {
-    github: "https://github.com/Vishal-Neelkanth_teradata/auto-router",
+    github: "https://github.com/vishalneelkant/auto-router",
     linkedin: "",
     x: ""
   },
