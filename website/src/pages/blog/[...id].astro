@@ -1,0 +1,106 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Icon from "../../components/Icon.astro";
+import CtaBand from "../../components/CtaBand.astro";
+import { getCollection, render } from "astro:content";
+import { SITE } from "../../site.config";
+import { formatDate } from "../../lib/url";
+
+export async function getStaticPaths() {
+  const posts = await getCollection("blog", ({ data }) => !data.draft);
+  return posts.map(post => ({ params: { id: post.id }, props: { post } }));
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+const { data } = post;
+const url = `${SITE.url}/blog/${post.id}`;
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: data.title,
+    description: data.description,
+    datePublished: data.pubDate.toISOString(),
+    dateModified: (data.updatedDate ?? data.pubDate).toISOString(),
+    author: { "@id": `${SITE.url}/#organization` },
+    publisher: { "@id": `${SITE.url}/#organization` },
+    mainEntityOfPage: url,
+    image: `${SITE.url}/og-image.png`,
+    articleSection: data.category
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: SITE.url },
+      { "@type": "ListItem", position: 2, name: "Blog", item: `${SITE.url}/blog` },
+      { "@type": "ListItem", position: 3, name: data.title }
+    ]
+  }
+];
+---
+<BaseLayout title={data.title} description={data.description} type="article" publishedTime={data.pubDate.toISOString()} {jsonLd}>
+  <article>
+    <header class="page-hero">
+      <div class="glow" aria-hidden="true"></div>
+      <div class="container narrow">
+        <nav aria-label="Breadcrumb" class="crumbs">
+          <a href="/blog"><Icon name="arrow" size={14} class="flip" /> All posts</a>
+        </nav>
+        <div class="meta faint">
+          <span class="pill pill-brand">{data.category}</span>
+          <time datetime={data.pubDate.toISOString()}>{formatDate(data.pubDate)}</time>
+          {data.updatedDate && (
+            <span>Updated <time datetime={data.updatedDate.toISOString()}>{formatDate(data.updatedDate)}</time></span>
+          )}
+          <span><Icon name="clock" size={14} /> {data.readingMinutes} min read</span>
+        </div>
+        <h1 class="h1">{data.title}</h1>
+        <p class="lede">{data.description}</p>
+      </div>
+    </header>
+    <div class="section body">
+      <div class="container narrow prose">
+        <Content />
+      </div>
+    </div>
+  </article>
+  <CtaBand />
+</BaseLayout>
+
+<style>
+  .narrow {
+    max-width: 760px;
+  }
+  .crumbs a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+  .crumbs a:hover {
+    color: var(--text);
+  }
+  .crumbs :global(.flip) {
+    transform: scaleX(-1);
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    margin: 1.5rem 0 1rem;
+    font-size: 0.95rem;
+  }
+  .meta span {
+    display: inline-flex;
+    gap: 0.3rem;
+    align-items: center;
+  }
+  .body {
+    padding-top: 2rem;
+  }
+</style>

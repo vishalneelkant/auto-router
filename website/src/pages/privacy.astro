@@ -1,0 +1,58 @@
+---
+import ProseLayout from "../layouts/ProseLayout.astro";
+import { SITE } from "../site.config";
+---
+<ProseLayout
+  title="Privacy notice"
+  description="What personal data the Auto Router website collects through the contact form, why, how long we keep it, and your rights."
+  eyebrow="Trust"
+  heading="Privacy <em>notice</em>."
+  lede="We collect as little as possible: no cookies, no analytics and no third-party trackers. The only personal data we receive is what you send through the contact form."
+  updated={new Date("2026-11-20")}
+>
+  <h2>What we collect</h2>
+  <p>When you submit the contact form we receive:</p>
+  <ul>
+    <li>your name, email address and message;</li>
+    <li>optionally, your company and team size;</li>
+    <li>the enquiry type you selected.</li>
+  </ul>
+  <p>
+    Our web server keeps standard access logs (IP address, time, requested URL and user agent) for security and
+    abuse prevention. These logs do not include form contents.
+  </p>
+
+  <h2>Why we use it</h2>
+  <p>
+    We use contact details only to reply to your enquiry and, if you asked for one, to arrange a demo. The legal basis
+    is your consent, which you give with the checkbox on the form. We never sell your data or add you to a mailing
+    list.
+  </p>
+
+  <h2>Where it goes</h2>
+  <p>
+    Form submissions are delivered to our team by email through Amazon Simple Email Service (SES) in AWS. The website
+    stores no copy of the message in a database.
+  </p>
+
+  <h2>How long we keep it</h2>
+  <p>
+    We keep enquiry emails for up to 12 months after our last exchange, then delete them. Access logs are rotated and
+    deleted after 30 days.
+  </p>
+
+  <h2>Cookies</h2>
+  <p>This website sets no cookies and uses no local storage for tracking.</p>
+
+  <h2>Your rights</h2>
+  <p>
+    You can ask us to access, correct or delete your personal data, or withdraw consent at any time, by emailing
+    <a href={`mailto:${SITE.contactEmail}?subject=Privacy%20request`}>{SITE.contactEmail}</a>.
+  </p>
+
+  <h2>The Auto Router plugin</h2>
+  <p>
+    The plugin itself sends nothing to us. See <a href="/security">Security &amp; data protection</a> for what it
+    stores on your machine and how delegated work reaches your authenticated CLI.
+  </p>
+</ProseLayout>

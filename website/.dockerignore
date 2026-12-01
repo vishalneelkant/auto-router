@@ -1,0 +1,10 @@
+node_modules
+dist
+.astro
+api
+e2e
+deploy/.env
+deploy/logs
+deploy/terraform
+scripts
+**/*.test.mjs

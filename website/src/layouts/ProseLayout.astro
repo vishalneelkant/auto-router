@@ -1,0 +1,44 @@
+---
+import BaseLayout from "./BaseLayout.astro";
+import { formatDate } from "../lib/url";
+
+interface Props {
+  title: string;
+  description: string;
+  eyebrow: string;
+  heading: string;
+  lede: string;
+  updated: Date;
+}
+
+const { title, description, eyebrow, heading, lede, updated } = Astro.props;
+---
+<BaseLayout {title} {description}>
+  <header class="page-hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container narrow">
+      <p class="eyebrow">{eyebrow}</p>
+      <h1 class="display h1" set:html={heading} />
+      <p class="lede">{lede}</p>
+      <p class="faint updated">Last updated <time datetime={updated.toISOString()}>{formatDate(updated)}</time></p>
+    </div>
+  </header>
+  <div class="section body">
+    <div class="container narrow prose">
+      <slot />
+    </div>
+  </div>
+</BaseLayout>
+
+<style>
+  .narrow {
+    max-width: 780px;
+  }
+  .updated {
+    margin-top: 1rem;
+    font-size: 0.95rem;
+  }
+  .body {
+    padding-top: 2rem;
+  }
+</style>

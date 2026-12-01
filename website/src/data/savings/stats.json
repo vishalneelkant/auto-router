@@ -1,0 +1,25 @@
+{
+  "generatedAt": "2026-11-30T20:35:11.420Z",
+  "periodStart": "2026-10-01T11:34:58.795727+00:00",
+  "periodEnd": "2026-11-19T19:19:42.764597+00:00",
+  "eventCount": 750,
+  "pricedRecords": 624,
+  "cacheHits": 50,
+  "directCredits": 960.1285799999926,
+  "routedCredits": 139.41632499999918,
+  "creditsSaved": 820.7122549999933,
+  "usdSaved": 8.207122549999934,
+  "savingsPercent": 85.47941099722286,
+  "primaryTokensAvoided": 1502033,
+  "usdPerCredit": 0.01,
+  "trend": [
+    {
+      "month": "October",
+      "creditsSaved": 370.8179500000019
+    },
+    {
+      "month": "November",
+      "creditsSaved": 449.8943050000016
+    }
+  ]
+}

@@ -1,0 +1,76 @@
+---
+import ProseLayout from "../layouts/ProseLayout.astro";
+import { SITE } from "../site.config";
+---
+<ProseLayout
+  title="Security & data protection"
+  description="How Auto Router handles source code, prompts, telemetry and caching on your machine, and how this website protects the data you send us."
+  eyebrow="Trust"
+  heading="Security &amp; <em>data protection</em>."
+  lede="Auto Router runs locally, inside CLIs you already authenticate. This page explains exactly what it stores, what it sends, and how to turn each part off."
+  updated={new Date("2026-11-20")}
+>
+  <h2>The plugin</h2>
+  <h3>Where it runs</h3>
+  <p>
+    Auto Router is a set of hooks, skills and a small Python router that run on your machine. It has no Auto Router
+    server, no account and no API key. Delegated work runs through the GitHub Copilot CLI or Claude Code CLI you have
+    already authenticated, under that provider's terms.
+  </p>
+  <p>
+    Be precise about what that means: when a request is delegated, task context and file references are sent to the
+    selected authenticated CLI, just as your parent model would receive them. Local caching does <strong>not</strong>
+    guarantee that source stays on your machine.
+  </p>
+
+  <h3>What is never delegated or cached</h3>
+  <ul>
+    <li>Sensitive paths and binary inputs bypass delegation and caching entirely.</li>
+    <li>Debugging, security-sensitive work, migrations, deployment, precise edits and test execution stay with your parent model.</li>
+    <li>No worker writes source files. Bulk-writer returns a schema-validated candidate; your parent model reviews and applies it.</li>
+  </ul>
+
+  <h3>Telemetry</h3>
+  <p>
+    Routing telemetry is written to <code>~/.auto-router/telemetry.jsonl</code> on your machine and is never uploaded
+    by Auto Router. It records route decisions, durations, cache state, retry, validation and fallback outcomes, and
+    token estimates. It excludes source, prompts, worker responses, credentials and secrets.
+  </p>
+
+  <h3>Cache</h3>
+  <p>
+    Validated worker results are cached under <code>~/.auto-router/cache</code>, keyed by schema version, normalised
+    request metadata, repository identity and file content hashes. The cache does not persist raw source or prompts,
+    but cached results can contain summaries or generated content. Disable it with
+    <code>AUTO_ROUTER_CACHE_DISABLED=true</code>.
+  </p>
+
+  <h3>Prompt context</h3>
+  <p>
+    So read summaries answer your actual task, your latest prompt is stored locally, truncated to 2,000 characters,
+    scrubbed of secret-like tokens and ignored after 10 minutes. Disable it with
+    <code>AUTO_ROUTER_PROMPT_CONTEXT_ENABLED=false</code>.
+  </p>
+
+  <h3>Savings dashboard</h3>
+  <p>
+    <code>auto-router --gains</code> generates a static local page. Files you load into it are processed in your
+    browser and never uploaded. The <a href="/savings-report">report on this website</a> is a sanitised snapshot:
+    it contains aggregate counts and token estimates only, with no paths, prompts or source.
+  </p>
+
+  <h2>This website</h2>
+  <ul>
+    <li>Served only over HTTPS with HSTS, from a hardened AWS EC2 host behind nginx.</li>
+    <li>A strict Content Security Policy: scripts and styles load only from this origin, with no inline code and no third-party trackers, analytics or fonts.</li>
+    <li>Security headers including <code>X-Content-Type-Options</code>, <code>Referrer-Policy</code>, <code>Permissions-Policy</code> and frame-ancestors restrictions.</li>
+    <li>The contact form is validated and rate-limited on the server, protected by spam traps rather than third-party CAPTCHAs, and delivered by Amazon SES. Message bodies are not written to logs.</li>
+  </ul>
+
+  <h2>Reporting a vulnerability</h2>
+  <p>
+    Please email <a href={`mailto:${SITE.contactEmail}?subject=Security%20report`}>{SITE.contactEmail}</a> with
+    “Security report” in the subject. Don't open a public issue for a suspected vulnerability. We acknowledge reports
+    within three working days.
+  </p>
+</ProseLayout>

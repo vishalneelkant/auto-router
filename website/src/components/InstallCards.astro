@@ -1,0 +1,95 @@
+---
+import Icon from "./Icon.astro";
+import { SITE } from "../site.config";
+
+const hosts = [
+  {
+    id: "copilot",
+    name: "GitHub Copilot CLI",
+    note: "Then restart Copilot CLI.",
+    commands: [SITE.install.copilot]
+  },
+  {
+    id: "claude",
+    name: "Claude Code",
+    note: "Then restart Claude Code.",
+    commands: [...SITE.install.claude]
+  }
+];
+---
+<div class="install-grid">
+  {hosts.map(host => (
+    <article class="card install-card" aria-labelledby={`install-${host.id}`}>
+      <div class="install-head">
+        <h3 id={`install-${host.id}`} class="h3">{host.name}</h3>
+        <span class="pill pill-success">Released</span>
+      </div>
+      <div class="terminal">
+        <div class="terminal-bar" aria-hidden="true"><i></i><i></i><i></i><span>{host.id === "copilot" ? "copilot" : "claude"}</span></div>
+        {host.commands.map(command => (
+          <div class="cmd">
+            <pre tabindex="0"><span class="prompt">$ </span><code>{command}</code></pre>
+            <button class="copy-btn" type="button" data-copy={command} hidden>
+              <span class="copy-label">Copy</span>
+              <span class="visually-hidden"> command</span>
+            </button>
+          </div>
+        ))}
+      </div>
+      <p class="faint install-note"><Icon name="check" size={16} /> {host.note} Requires Python 3.10+ and PyYAML.</p>
+    </article>
+  ))}
+</div>
+<p class="copy-status visually-hidden" role="status" aria-live="polite"></p>
+
+<script>
+  // Progressive enhancement: copy buttons only appear when the Clipboard API is available.
+  const status = document.querySelector<HTMLElement>(".copy-status");
+  if (navigator.clipboard) {
+    document.querySelectorAll<HTMLButtonElement>(".copy-btn").forEach(button => {
+      button.hidden = false;
+      button.addEventListener("click", async () => {
+        const label = button.querySelector<HTMLElement>(".copy-label");
+        try {
+          await navigator.clipboard.writeText(button.dataset.copy ?? "");
+          if (label) label.textContent = "Copied";
+          if (status) status.textContent = "Command copied to clipboard.";
+        } catch {
+          if (label) label.textContent = "Select & copy";
+          if (status) status.textContent = "Copy failed. Select the command text instead.";
+        }
+        window.setTimeout(() => { if (label) label.textContent = "Copy"; }, 2000);
+      });
+    });
+  }
+</script>
+
+<style>
+  .install-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .install-card { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .install-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .install-head h3 { margin: 0; }
+  .cmd { position: relative; border-top: 1px solid rgb(255 255 255 / 6%); }
+  .cmd:first-of-type { border-top: 0; }
+  .cmd pre { padding-right: 92px; }
+  .cmd code { font-size: inherit; color: inherit; }
+  .copy-btn {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid rgb(255 255 255 / 18%);
+    border-radius: 8px;
+    background: #191919;
+    color: rgb(255 255 255 / 88%);
+    font-size: .8rem;
+    cursor: pointer;
+  }
+  .copy-btn:hover { border-color: #9fa3fc; }
+  .copy-btn[hidden] { display: none; }
+  .install-note { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); }
+  .install-note :global(svg) { color: var(--success); flex: none; }
+  @media (max-width: 860px) { .install-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>

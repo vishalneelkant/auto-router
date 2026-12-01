@@ -1,0 +1,98 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Icon from "../../components/Icon.astro";
+import CtaBand from "../../components/CtaBand.astro";
+import TestimonialGrid from "../../components/TestimonialGrid.astro";
+import { getCollection } from "astro:content";
+
+const studies = (await getCollection("case-studies")).sort((a, b) => a.data.order - b.data.order);
+---
+<BaseLayout
+  title="Case studies"
+  description="How engineering teams measure Auto Router's impact: real usage data from our own team, plus clearly marked sample case studies."
+>
+  <header class="page-hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container">
+      <p class="eyebrow">Case studies</p>
+      <h1 class="display h1">Results you can <em>check</em>.</h1>
+      <p class="lede">
+        Our first case study uses real telemetry from our own team. Stories marked “Sample” are illustrative
+        placeholders showing the format we will use for customer stories once they are approved for publication.
+      </p>
+    </div>
+  </header>
+
+  <section class="section" aria-label="All case studies">
+    <div class="container grid grid-3">
+      {studies.map(study => (
+        <a class="card card-link study" href={`/case-studies/${study.id}`}>
+          <div class="study-meta">
+            <span class="pill">{study.data.industry}</span>
+            {study.data.placeholder && <span class="sample-badge">Sample</span>}
+          </div>
+          <h2 class="h3">{study.data.title}</h2>
+          <p class="muted">{study.data.description}</p>
+          <dl class="study-metrics">
+            {study.data.metrics.slice(0, 2).map(metric => (
+              <div>
+                <dt class="stat-label">{metric.label}</dt>
+                <dd class="stat-value">{metric.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <span class="read-more">Read case study <Icon name="arrow" size={16} /></span>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <section class="section testimonials" aria-labelledby="quotes-title">
+    <div class="container">
+      <h2 id="quotes-title" class="h2 center">In their <em>words</em>.</h2>
+      <TestimonialGrid />
+    </div>
+  </section>
+
+  <CtaBand />
+</BaseLayout>
+
+<style>
+  .study {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+  .study-meta {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+  }
+  .study-metrics {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin: 0.5rem 0 0;
+  }
+  .study-metrics div {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+  .study-metrics dd {
+    margin: 0;
+  }
+  .read-more {
+    margin-top: auto;
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    color: var(--brand-soft);
+    font-weight: 600;
+  }
+  .testimonials {
+    border-top: 1px solid var(--border);
+  }
+  .testimonials h2 {
+    margin-bottom: 2.5rem;
+  }
+</style>

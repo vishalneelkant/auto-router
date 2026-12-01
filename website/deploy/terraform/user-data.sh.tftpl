@@ -1,0 +1,76 @@
+#!/bin/bash
+# First-boot bootstrap for the auto-router.in site on Amazon Linux 2023.
+# Rendered by Terraform (templatefile); progress is logged to /var/log/auto-router-bootstrap.log.
+set -euo pipefail
+exec > >(tee -a /var/log/auto-router-bootstrap.log) 2>&1
+
+APP_DIR=/opt/auto-router
+DEPLOY_DIR=$APP_DIR/website/deploy
+PLUGIN_DIR=/usr/local/lib/docker/cli-plugins
+
+echo "==> Installing packages"
+dnf install -y docker git logrotate
+systemctl enable --now docker logrotate.timer
+
+echo "==> Installing Docker Compose ${docker_compose_version} and Buildx ${docker_buildx_version}"
+mkdir -p $PLUGIN_DIR
+WORK=$(mktemp -d)
+cd "$WORK"
+curl -fsSLO "https://github.com/docker/compose/releases/download/${docker_compose_version}/docker-compose-linux-x86_64"
+curl -fsSLO "https://github.com/docker/compose/releases/download/${docker_compose_version}/docker-compose-linux-x86_64.sha256"
+sha256sum -c docker-compose-linux-x86_64.sha256
+curl -fsSLO "https://github.com/docker/buildx/releases/download/${docker_buildx_version}/buildx-${docker_buildx_version}.linux-amd64"
+curl -fsSL -o buildx-checksums.txt "https://github.com/docker/buildx/releases/download/${docker_buildx_version}/checksums.txt"
+grep " \*buildx-${docker_buildx_version}.linux-amd64$" buildx-checksums.txt | sha256sum -c
+install -m 0755 docker-compose-linux-x86_64 $PLUGIN_DIR/docker-compose
+install -m 0755 "buildx-${docker_buildx_version}.linux-amd64" $PLUGIN_DIR/docker-buildx
+cd /
+rm -rf "$WORK"
+docker compose version
+docker buildx version
+
+%{ if git_ssh_key_parameter != "" ~}
+echo "==> Installing the read-only deploy key from SSM ${git_ssh_key_parameter}"
+install -d -m 0700 /root/.ssh
+umask 077
+aws ssm get-parameter --region "${aws_region}" --name "${git_ssh_key_parameter}" --with-decryption \
+  --query Parameter.Value --output text > /root/.ssh/auto-router-deploy-key
+umask 022
+# GitHub's published host key (https://docs.github.com/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints).
+echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > /root/.ssh/known_hosts
+export GIT_SSH_COMMAND="ssh -i /root/.ssh/auto-router-deploy-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes"
+%{ endif ~}
+
+echo "==> Cloning ${repo_url} (${repo_ref})"
+git clone --branch "${repo_ref}" --single-branch "${repo_url}" $APP_DIR
+%{ if git_ssh_key_parameter != "" ~}
+git -C $APP_DIR config core.sshCommand "$GIT_SSH_COMMAND"
+%{ endif ~}
+
+echo "==> Writing deploy/.env"
+umask 077
+cat > $DEPLOY_DIR/.env <<'ENV'
+DOMAIN=${domain}
+LETSENCRYPT_EMAIL=${letsencrypt_email}
+AWS_REGION=${aws_region}
+CONTACT_FROM=${contact_from}
+CONTACT_TO=${contact_to}
+SES_CONFIGURATION_SET=${ses_configuration_set}
+ALLOWED_ORIGINS=https://${domain},https://www.${domain}
+RATE_LIMIT_MAX=5
+RATE_LIMIT_WINDOW_SECONDS=600
+DEPLOY_REF=${repo_ref}
+ENV
+umask 022
+
+echo "==> Installing log rotation and the certificate renewal timer"
+install -m 0644 $DEPLOY_DIR/logrotate/auto-router-site /etc/logrotate.d/auto-router-site
+install -m 0644 $DEPLOY_DIR/systemd/auto-router-renew.service $DEPLOY_DIR/systemd/auto-router-renew.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now auto-router-renew.timer
+
+echo "==> Building and starting the site (temporary self-signed certificate until init-letsencrypt.sh runs)"
+cd $DEPLOY_DIR
+docker compose up -d --build
+docker compose ps
+echo "==> Bootstrap complete"

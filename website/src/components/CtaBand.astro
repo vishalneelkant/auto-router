@@ -1,0 +1,40 @@
+---
+interface Props {
+  title?: string;
+  body?: string;
+}
+const {
+  title = "Route the bulk. <em>Keep the judgment.</em>",
+  body = "Install in under a minute, or let us walk your team through routing policy and the savings dashboard with your own data."
+} = Astro.props;
+---
+<section class="cta-band" aria-labelledby="cta-title">
+  <div class="container">
+    <div class="cta-card">
+      <div class="glow" aria-hidden="true"></div>
+      <h2 id="cta-title" class="display h2" set:html={title} />
+      <p class="lede">{body}</p>
+      <div class="btn-row">
+        <a class="btn btn-light" href="/contact?type=demo">Request a demo</a>
+        <a class="btn btn-ghost" href="/#get-started">Install now</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .cta-band { padding-block: clamp(56px, 9vw, 112px); }
+  .cta-card {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    padding: clamp(40px, 7vw, 88px) clamp(24px, 6vw, 80px);
+    border: 1px solid var(--border);
+    border-radius: 28px;
+    background: var(--surface);
+    text-align: center;
+  }
+  .cta-card .glow::before { top: auto; bottom: -420px; }
+  .lede { margin: 1rem auto 2rem; }
+  .btn-row { justify-content: center; }
+</style>

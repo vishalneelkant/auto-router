@@ -1,0 +1,27 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { SITE } from "../../site.config";
+---
+<BaseLayout title="Message sent" description="Thanks for contacting Auto Router. We reply to every enquiry within two working days." noindex>
+  <section class="page-hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container">
+      <p class="eyebrow">Contact</p>
+      <h1 class="display h1">Thanks — <em>message received</em>.</h1>
+      <p class="lede">We reply within two working days. If it's urgent, email <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a>.</p>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="/">Back to home</a>
+        <a class="btn btn-ghost" href="/blog">Read the blog</a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 2rem;
+  }
+</style>

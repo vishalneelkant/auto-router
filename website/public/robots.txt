@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /contact/thanks
+Disallow: /contact/error
+
+Sitemap: https://auto-router.in/sitemap-index.xml

@@ -1,0 +1,19 @@
+---
+interface Props {
+  eyebrow?: string;
+  /** Rendered as HTML so a phrase can be wrapped in <em> for the gradient accent. Static strings only. */
+  title: string;
+  lede?: string;
+  level?: 1 | 2;
+  center?: boolean;
+  id?: string;
+}
+const { eyebrow, title, lede, level = 2, center = false, id } = Astro.props;
+const Heading = level === 1 ? "h1" : "h2";
+---
+<div class:list={["section-head", { center }]}>
+  {eyebrow && <p class="eyebrow">{eyebrow}</p>}
+  <Heading id={id} class:list={["display", level === 1 ? "h1" : "h2"]} set:html={title} />
+  {lede && <p class="lede">{lede}</p>}
+  <slot />
+</div>

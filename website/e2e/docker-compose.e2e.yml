@@ -1,0 +1,46 @@
+# End-to-end test overlay for deploy/docker-compose.yml. Never use in production.
+#
+#   docker compose -p auto-router-e2e --env-file e2e/.env.e2e \
+#     -f deploy/docker-compose.yml -f e2e/docker-compose.e2e.yml up -d --build --wait
+#
+# Paths below are relative to deploy/ (the directory of the first compose file).
+# Changes from production:
+#   - the API sends mail to a local SES mock instead of Amazon SES;
+#   - the API's own rate limit is raised so parallel browsers do not trip it
+#     (the nginx limit, which visitors hit first, is unchanged and tested);
+#   - the API and the mock are published on 127.0.0.1 for contract tests.
+services:
+  ses-mock:
+    image: node:24-alpine
+    command: ["node", "/app/server.mjs"]
+    environment:
+      PORT: "4566"
+    volumes:
+      - ../e2e/mock-ses:/app:ro
+    ports:
+      - "127.0.0.1:${SES_MOCK_PORT:-4566}:4566"
+    read_only: true
+    user: node
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4566/__health"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  api:
+    env_file: !reset []
+    environment:
+      AWS_REGION: us-east-1
+      AWS_ENDPOINT_URL_SESV2: http://ses-mock:4566
+      AWS_ACCESS_KEY_ID: e2e-not-a-real-key
+      AWS_SECRET_ACCESS_KEY: e2e-not-a-real-secret
+      CONTACT_FROM: "Auto Router <no-reply@auto-router.in>"
+      CONTACT_TO: sales@auto-router.in
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in e2e/.env.e2e}
+      RATE_LIMIT_MAX: "10000"
+      RATE_LIMIT_WINDOW_SECONDS: "600"
+    ports:
+      - "127.0.0.1:${API_PORT:-3001}:3000"
+    depends_on:
+      ses-mock:
+        condition: service_healthy

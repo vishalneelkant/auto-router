@@ -1,0 +1,165 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import SectionHeading from "../components/SectionHeading.astro";
+import Terminal from "../components/Terminal.astro";
+import Icon from "../components/Icon.astro";
+import CtaBand from "../components/CtaBand.astro";
+import { FEATURES, HOW_IT_WORKS, USPS } from "../data/product";
+import { SITE } from "../site.config";
+
+const title = "Features";
+const description =
+  "How Auto Router routes large reads, multi-file summaries, boilerplate and structural questions away from your parent model — deterministically and privately.";
+---
+<BaseLayout {title} {description}>
+  <header class="page-hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container">
+      <p class="eyebrow">Features</p>
+      <h1 class="display h1">Every route, <em>explained</em>.</h1>
+      <p class="lede">
+        {SITE.name} is a small set of deterministic rules and focused workers. Here is exactly what each one does,
+        when it triggers, and what stays with your parent model.
+      </p>
+      <nav class="toc" aria-label="Features on this page">
+        <ul>
+          {FEATURES.map(feature => (
+            <li><a href={`#${feature.id}`}><Icon name={feature.icon} size={16} />{feature.title}</a></li>
+          ))}
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <section class="section" aria-labelledby="flow-title">
+    <div class="container">
+      <SectionHeading id="flow-title" eyebrow="The pipeline" title="Four steps, <em>no guesswork</em>." level={2} />
+      <ol class="grid grid-4 steps">
+        {HOW_IT_WORKS.map(item => (
+          <li class="card">
+            <span class="step-no">{item.step}</span>
+            <h3 class="h3">{item.title}</h3>
+            <p class="muted">{item.body}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  {FEATURES.map((feature, index) => (
+    <section class="section feature" id={feature.id} aria-labelledby={`${feature.id}-title`}>
+      <div class:list={["container", "split", { reverse: index % 2 === 1 }]}>
+        <div>
+          <span class="icon-badge"><Icon name={feature.icon} size={22} /></span>
+          <p class="eyebrow">{String(index + 1).padStart(2, "0")} / Feature</p>
+          <h2 id={`${feature.id}-title`} class="h2">{feature.title}</h2>
+          <p class="lede">{feature.summary}</p>
+          <ul class="points">
+            {feature.points.map(point => (
+              <li><Icon name="check" size={18} /><span>{point}</span></li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          {feature.terminal ? (
+            <Terminal title={feature.terminal.title} lines={feature.terminal.lines} />
+          ) : (
+            <div class="card feature-panel" aria-hidden="true">
+              <Icon name={feature.icon} size={72} />
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  ))}
+
+  <section class="section" aria-labelledby="usp-title">
+    <div class="container">
+      <SectionHeading id="usp-title" eyebrow="Why Auto Router" title="Built to be <em>trusted</em>." center />
+      <div class="grid grid-3">
+        {USPS.map(usp => (
+          <article class="card">
+            <span class="icon-badge"><Icon name={usp.icon} size={20} /></span>
+            <h3 class="h3">{usp.title}</h3>
+            <p class="muted">{usp.body}</p>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <CtaBand />
+</BaseLayout>
+
+<style>
+  .toc ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    list-style: none;
+    padding: 0;
+    margin: 2rem 0 0;
+  }
+  .toc a {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 0.9rem;
+  }
+  .toc a:hover,
+  .toc a:focus-visible {
+    color: var(--text);
+    border-color: var(--brand);
+  }
+  .steps {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .step-no {
+    font-family: var(--font-display);
+    font-size: 2rem;
+    color: var(--brand-soft);
+  }
+  .feature {
+    border-top: 1px solid var(--border);
+    scroll-margin-top: 5rem;
+  }
+  .reverse > :first-child {
+    order: 2;
+  }
+  .points {
+    list-style: none;
+    padding: 0;
+    margin: 1.5rem 0 0;
+    display: grid;
+    gap: 0.75rem;
+  }
+  .points li {
+    display: flex;
+    gap: 0.6rem;
+    color: var(--text-muted);
+  }
+  .points :global(svg) {
+    flex: none;
+    margin-top: 0.2rem;
+    color: var(--success);
+  }
+  .feature-panel {
+    display: grid;
+    place-items: center;
+    min-height: 16rem;
+    color: var(--brand-soft);
+    background: radial-gradient(circle at 50% 40%, var(--brand-tint), transparent 70%), var(--surface);
+  }
+  @media (max-width: 860px) {
+    .reverse > :first-child {
+      order: 0;
+    }
+  }
+</style>

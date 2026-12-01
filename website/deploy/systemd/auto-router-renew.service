@@ -1,0 +1,8 @@
+[Unit]
+Description=Renew Let's Encrypt certificates for auto-router.in
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/auto-router/website/deploy/scripts/renew-certificates.sh

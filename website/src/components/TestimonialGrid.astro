@@ -1,0 +1,31 @@
+---
+import { TESTIMONIALS } from "../data/testimonials";
+---
+<div class="testimonial-grid">
+  {TESTIMONIALS.map(item => (
+    <figure class="card testimonial">
+      {item.placeholder && <span class="sample-badge">Sample</span>}
+      <blockquote><p>“{item.quote}”</p></blockquote>
+      <figcaption>
+        <span class="avatar" aria-hidden="true">{item.role.charAt(0)}</span>
+        <span>
+          <strong>{item.role}</strong>
+          <span class="faint">{item.company}</span>
+        </span>
+      </figcaption>
+    </figure>
+  ))}
+</div>
+
+<style>
+  .testimonial-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+  .testimonial { display: flex; flex-direction: column; margin: 0; }
+  .sample-badge { align-self: flex-start; margin-bottom: 18px; }
+  blockquote { margin: 0 0 28px; font-size: 1.08rem; line-height: 1.55; }
+  blockquote p { margin: 0; }
+  figcaption { display: flex; align-items: center; gap: 12px; margin-top: auto; }
+  figcaption strong { display: block; font-weight: 600; font-size: .95rem; }
+  figcaption .faint { display: block; font-size: .85rem; }
+  .avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--gradient); color: #fff; font-weight: 600; }
+  @media (max-width: 960px) { .testimonial-grid { grid-template-columns: minmax(0, 1fr); } }
+</style>

@@ -1,0 +1,130 @@
+---
+import Logo from "./Logo.astro";
+import Icon from "./Icon.astro";
+import { NAV, SITE } from "../site.config";
+import { isCurrent } from "../lib/url";
+
+const pathname = Astro.url.pathname;
+---
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="/" aria-label={`${SITE.name} home`}>
+      <Logo id="header-logo" />
+      <span>{SITE.name}</span>
+    </a>
+
+    <nav class="desktop-nav" aria-label="Primary">
+      <ul>
+        {NAV.map(item => (
+          <li>
+            <a href={item.href} aria-current={isCurrent(item.href, pathname) ? "page" : undefined}>{item.label}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+
+    <div class="header-cta">
+      <a class="btn btn-ghost btn-sm" href="/#get-started">Install</a>
+      <a class="btn btn-light btn-sm" href="/contact?type=demo">Request a demo</a>
+    </div>
+
+    <!-- Works without JavaScript: <details> toggles the mobile menu natively. -->
+    <details class="mobile-nav">
+      <summary aria-label="Menu">
+        <span class="icon-open"><Icon name="menu" size={22} /></span>
+        <span class="icon-close"><Icon name="close" size={22} /></span>
+      </summary>
+      <nav class="mobile-panel" aria-label="Mobile">
+        <ul>
+          {NAV.map(item => (
+            <li>
+              <a href={item.href} aria-current={isCurrent(item.href, pathname) ? "page" : undefined}>{item.label}</a>
+            </li>
+          ))}
+        </ul>
+        <div class="mobile-cta">
+          <a class="btn btn-ghost" href="/#get-started">Install</a>
+          <a class="btn btn-primary" href="/contact?type=demo">Request a demo</a>
+        </div>
+      </nav>
+    </details>
+  </div>
+</header>
+
+<style>
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    border-bottom: 1px solid var(--border);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: saturate(160%) blur(14px);
+    -webkit-backdrop-filter: saturate(160%) blur(14px);
+  }
+  .header-inner {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    min-height: 72px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text);
+    font-weight: 600;
+    font-size: 1.12rem;
+    letter-spacing: -.01em;
+    text-decoration: none;
+  }
+  .desktop-nav { margin-left: auto; }
+  .desktop-nav ul, .mobile-panel ul { list-style: none; margin: 0; padding: 0; }
+  .desktop-nav ul { display: flex; gap: 4px; }
+  .desktop-nav a, .mobile-panel a:not(.btn) {
+    display: inline-block;
+    padding: 8px 12px;
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: .95rem;
+    text-decoration: none;
+  }
+  .desktop-nav a:hover, .desktop-nav a[aria-current="page"] { color: var(--text); background: var(--surface); }
+  .header-cta { display: flex; gap: 10px; }
+  .btn-sm { min-height: 40px; padding: 0 1.05rem; font-size: .92rem; }
+
+  .mobile-nav { display: none; margin-left: auto; }
+  .mobile-nav summary {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .mobile-nav summary::-webkit-details-marker { display: none; }
+  .mobile-nav .icon-close, .mobile-nav[open] .icon-open { display: none; }
+  .mobile-nav[open] .icon-close { display: block; }
+  .mobile-panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    padding: 12px var(--gutter) 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    box-shadow: var(--shadow);
+  }
+  .mobile-panel a:not(.btn) { display: block; padding: 14px 4px; border-bottom: 1px solid var(--border); border-radius: 0; font-size: 1.05rem; }
+  .mobile-panel a[aria-current="page"] { color: var(--text); }
+  .mobile-cta { display: grid; gap: 10px; margin-top: 18px; }
+
+  @media (max-width: 1060px) {
+    .header-cta .btn-ghost { display: none; }
+  }
+  @media (max-width: 900px) {
+    .desktop-nav, .header-cta { display: none; }
+    .mobile-nav { display: block; }
+  }
+</style>

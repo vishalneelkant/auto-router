@@ -1,0 +1,109 @@
+---
+import Logo from "./Logo.astro";
+import Icon from "./Icon.astro";
+import { FOOTER_LINKS, SITE } from "../site.config";
+
+const year = new Date().getUTCFullYear();
+const socials = [
+  { href: SITE.social.github, label: "GitHub", icon: "github" },
+  { href: SITE.social.linkedin, label: "LinkedIn", icon: "linkedin" },
+  { href: SITE.social.x, label: "X (Twitter)", icon: "x" },
+  { href: "/rss.xml", label: "RSS feed", icon: "rss" }
+] as const;
+---
+<footer class="site-footer">
+  <div class="container footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="/" aria-label={`${SITE.name} home`}>
+        <Logo id="footer-logo" />
+        <span>{SITE.name}</span>
+      </a>
+      <p class="muted">{SITE.tagline} Context-aware routing for GitHub Copilot CLI and Claude Code.</p>
+      <ul class="socials" aria-label="Social links">
+        {socials.filter(s => s.href).map(s => (
+          <li>
+            <a href={s.href} aria-label={s.label} rel={s.href.startsWith("http") ? "noopener" : undefined}>
+              <Icon name={s.icon} size={18} />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+    {FOOTER_LINKS.map(group => (
+      <nav class="footer-col" aria-label={group.title}>
+        <h2>{group.title}</h2>
+        <ul>
+          {group.links.map(link => <li><a href={link.href}>{link.label}</a></li>)}
+        </ul>
+      </nav>
+    ))}
+  </div>
+  <div class="container footer-bottom">
+    <p>© {year} {SITE.name}. Savings figures are estimates, not billing statements.</p>
+    <p>Not affiliated with GitHub, Microsoft or Anthropic. Product names are trademarks of their owners.</p>
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    margin-top: 0;
+    padding-top: clamp(56px, 8vw, 88px);
+    border-top: 1px solid var(--border);
+    background: var(--bg-sunken);
+  }
+  .footer-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+    gap: 40px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+    color: var(--text);
+    font-weight: 600;
+    font-size: 1.12rem;
+    text-decoration: none;
+  }
+  .footer-brand p { max-width: 36ch; font-size: .95rem; }
+  .socials { display: flex; gap: 8px; list-style: none; margin: 20px 0 0; padding: 0; }
+  .socials a {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text-muted);
+  }
+  .socials a:hover { color: var(--text); border-color: var(--border-strong); }
+  .footer-col h2 {
+    margin-bottom: 14px;
+    color: var(--text-faint);
+    font-size: .8rem;
+    font-weight: 500;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+  }
+  .footer-col ul { list-style: none; margin: 0; padding: 0; }
+  .footer-col li + li { margin-top: 4px; }
+  .footer-col a { display: inline-block; padding: 6px 0; color: var(--text-muted); text-decoration: none; font-size: .95rem; }
+  .footer-col a:hover { color: var(--text); }
+  .footer-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-top: 56px;
+    padding-block: 24px 32px;
+    border-top: 1px solid var(--border);
+    color: var(--text-faint);
+    font-size: .85rem;
+  }
+  .footer-bottom p { margin: 0; }
+  @media (max-width: 860px) {
+    .footer-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .footer-brand { grid-column: 1 / -1; }
+  }
+</style>

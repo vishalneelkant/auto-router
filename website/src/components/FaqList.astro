@@ -1,0 +1,58 @@
+---
+import type { FaqItem } from "../data/faq";
+interface Props {
+  items: FaqItem[];
+}
+const { items } = Astro.props;
+---
+<div class="faq-list">
+  {items.map(item => (
+    <details class="faq-item">
+      <summary>
+        <h3>{item.question}</h3>
+        <span class="faq-icon" aria-hidden="true"></span>
+      </summary>
+      <div class="faq-answer"><p>{item.answer}</p></div>
+    </details>
+  ))}
+</div>
+
+<style>
+  .faq-list { border-top: 1px solid var(--border); }
+  .faq-item { border-bottom: 1px solid var(--border); }
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 24px 4px;
+    cursor: pointer;
+    list-style: none;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary h3 { margin: 0; font-size: clamp(1.05rem, 1.8vw, 1.2rem); font-weight: 500; line-height: 1.4; }
+  summary:hover h3 { color: var(--brand-soft); }
+  .faq-icon {
+    position: relative;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border-strong);
+    border-radius: 50%;
+  }
+  .faq-icon::before, .faq-icon::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 12px;
+    height: 1.5px;
+    background: currentColor;
+    transform: translate(-50%, -50%);
+    transition: transform .2s ease;
+  }
+  .faq-icon::after { transform: translate(-50%, -50%) rotate(90deg); }
+  details[open] .faq-icon::after { transform: translate(-50%, -50%) rotate(0deg); }
+  .faq-answer { padding: 0 56px 24px 4px; color: var(--text-muted); }
+  .faq-answer p { margin: 0; max-width: 72ch; }
+</style>

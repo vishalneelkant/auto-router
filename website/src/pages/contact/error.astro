@@ -1,0 +1,26 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { SITE } from "../../site.config";
+---
+<BaseLayout title="Message not sent" description="Your message to Auto Router could not be sent. Check the form and try again, or email us directly." noindex>
+  <section class="page-hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container">
+      <p class="eyebrow">Contact</p>
+      <h1 class="display h1">Your message <em>wasn't sent</em>.</h1>
+      <p class="lede">
+        Some details were missing or invalid, or too many messages came from your network. Please go back and check the
+        form, or email <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a>.
+      </p>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="/contact">Back to the form</a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .btn-row {
+    margin-top: 2rem;
+  }
+</style>

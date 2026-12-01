@@ -1,0 +1,31 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Icon from "../components/Icon.astro";
+---
+<BaseLayout title="Page not found" description="The page you were looking for doesn't exist. Head back to the Auto Router home page or browse features and the blog." noindex>
+  <section class="page-hero not-found">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container">
+      <p class="eyebrow">404</p>
+      <h1 class="display h1">No route <em>found</em>.</h1>
+      <p class="lede">The page you asked for doesn't exist or has moved.</p>
+      <div class="btn-row">
+        <a class="btn btn-primary" href="/">Go home <Icon name="arrow" size={18} /></a>
+        <a class="btn btn-ghost" href="/features">Features</a>
+        <a class="btn btn-ghost" href="/blog">Blog</a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .not-found {
+    min-height: 60vh;
+  }
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 2rem;
+  }
+</style>

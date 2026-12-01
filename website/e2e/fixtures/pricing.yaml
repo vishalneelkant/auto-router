@@ -1,0 +1,12 @@
+baseline_model: big
+models:
+  big:
+    input: 10
+    output: 10
+    cache_read: 1
+    cache_write: 10
+  small:
+    input: 1
+    output: 1
+    cache_read: 0.1
+    cache_write: 1

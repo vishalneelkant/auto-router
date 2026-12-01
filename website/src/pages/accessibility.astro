@@ -1,0 +1,43 @@
+---
+import ProseLayout from "../layouts/ProseLayout.astro";
+import { SITE } from "../site.config";
+---
+<ProseLayout
+  title="Accessibility statement"
+  description="Auto Router's commitment to an accessible website: our WCAG 2.2 AA target, the measures we take, known limitations and how to report a barrier."
+  eyebrow="Trust"
+  heading="Accessibility <em>statement</em>."
+  lede="We want everyone to be able to learn about and use Auto Router. This website aims to meet WCAG 2.2 level AA."
+  updated={new Date("2026-11-20")}
+>
+  <h2>What we do</h2>
+  <ul>
+    <li>Semantic HTML with landmarks, one <code>h1</code> per page and a logical heading order.</li>
+    <li>A “Skip to content” link and a visible focus indicator on every interactive element.</li>
+    <li>Every page works with a keyboard alone, including the mobile menu and FAQ, which use native disclosure elements.</li>
+    <li>Text and interface colours meet AA contrast in both the dark and light themes, which follow your system setting.</li>
+    <li>Animations respect <code>prefers-reduced-motion</code>.</li>
+    <li>Charts have text equivalents: the savings figures are also shown as numbers and tables.</li>
+    <li>Form fields have visible labels, and errors are described in text and announced to screen readers.</li>
+    <li>Pages reflow to 320 CSS pixels wide and support zoom up to 400% without loss of content.</li>
+  </ul>
+
+  <h2>How we test</h2>
+  <p>
+    Every change to the website runs automated accessibility checks (axe-core and Lighthouse) in CI, and we test key
+    journeys with a keyboard and a screen reader.
+  </p>
+
+  <h2>Known limitations</h2>
+  <ul>
+    <li>The interactive savings report's trend chart is drawn as SVG; its values are summarised in the cards above it rather than as a full data table.</li>
+    <li>Code samples are shown in English only.</li>
+  </ul>
+
+  <h2>Report a barrier</h2>
+  <p>
+    If anything on this site is hard to use, please tell us at
+    <a href={`mailto:${SITE.contactEmail}?subject=Accessibility`}>{SITE.contactEmail}</a> or through the
+    <a href="/contact?type=support">contact form</a>. We aim to reply within two working days.
+  </p>
+</ProseLayout>

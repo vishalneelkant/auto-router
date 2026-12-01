@@ -1,0 +1,30 @@
+---
+interface Line {
+  kind: "prompt" | "out" | "ok" | "dim";
+  text: string;
+}
+interface Props {
+  title?: string;
+  lines: Line[];
+  caption?: string;
+  class?: string;
+}
+const { title = "terminal", lines, caption, class: className } = Astro.props;
+---
+<figure class:list={["terminal-figure", className]}>
+  <div class="terminal">
+    <div class="terminal-bar" aria-hidden="true"><i></i><i></i><i></i><span>{title}</span></div>
+    <pre tabindex="0" aria-label={`${title} example`}>{lines.map(line => (
+      line.kind === "prompt"
+        ? <span class="line"><span class="prompt">$ </span>{line.text}</span>
+        : <span class:list={["line", line.kind]}>{line.text}</span>
+    ))}</pre>
+  </div>
+  {caption && <figcaption class="faint">{caption}</figcaption>}
+</figure>
+
+<style>
+  .terminal-figure { margin: 0; min-width: 0; }
+  .line { display: block; }
+  figcaption { margin-top: 10px; }
+</style>

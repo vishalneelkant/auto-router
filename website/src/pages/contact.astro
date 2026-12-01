@@ -1,0 +1,344 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Icon from "../components/Icon.astro";
+import { SITE } from "../site.config";
+
+const TYPES = [
+  { value: "demo", label: "Request a demo" },
+  { value: "support", label: "Product support" },
+  { value: "sales", label: "Team or enterprise rollout" },
+  { value: "other", label: "Something else" }
+] as const;
+
+const TEAM_SIZES = ["Just me", "2–10", "11–50", "51–200", "200+"] as const;
+---
+<BaseLayout
+  title="Contact & demo"
+  description="Request an Auto Router demo, ask about a team rollout or get product support. We reply within two working days."
+>
+  <header class="page-hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container">
+      <p class="eyebrow">Contact</p>
+      <h1 class="display h1">Let's talk <em>routing</em>.</h1>
+      <p class="lede">
+        Book a 30-minute walkthrough on your own repository, plan a team rollout, or get help with an install.
+        We reply within two working days.
+      </p>
+    </div>
+  </header>
+
+  <section class="section contact" aria-label="Contact options">
+    <div class="container split">
+      <div class="card form-card">
+        <form id="contact-form" action={SITE.contactEndpoint} method="post" novalidate>
+          <div class="field">
+            <label for="type">How can we help?</label>
+            <select id="type" name="type" required>
+              {TYPES.map((type, index) => <option value={type.value} selected={index === 0}>{type.label}</option>)}
+            </select>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="name">Name <span class="req" aria-hidden="true">*</span></label>
+              <input id="name" name="name" type="text" autocomplete="name" required maxlength="100" aria-describedby="name-error" />
+              <p class="error" id="name-error" hidden>Please enter your name.</p>
+            </div>
+            <div class="field">
+              <label for="email">Work email <span class="req" aria-hidden="true">*</span></label>
+              <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" aria-describedby="email-error" />
+              <p class="error" id="email-error" hidden>Please enter a valid email address.</p>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="company">Company <span class="optional">(optional)</span></label>
+              <input id="company" name="company" type="text" autocomplete="organization" maxlength="120" />
+            </div>
+            <div class="field">
+              <label for="teamSize">Team size <span class="optional">(optional)</span></label>
+              <select id="teamSize" name="teamSize">
+                <option value="">Select…</option>
+                {TEAM_SIZES.map(size => <option value={size}>{size}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="message">Message <span class="req" aria-hidden="true">*</span></label>
+            <textarea id="message" name="message" rows="6" required minlength="10" maxlength="5000" aria-describedby="message-hint message-error"></textarea>
+            <p class="hint" id="message-hint">Tell us about your host (Copilot CLI or Claude Code) and what you want to see. Please don't paste source code or secrets.</p>
+            <p class="error" id="message-error" hidden>Please write at least 10 characters.</p>
+          </div>
+
+          <!-- Spam traps: a field humans never see and a render timestamp set by script. -->
+          <div class="trap" aria-hidden="true">
+            <label for="website">Leave this field empty</label>
+            <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+          <input type="hidden" name="startedAt" id="startedAt" value="" />
+
+          <div class="field check">
+            <input id="consent" name="consent" type="checkbox" value="yes" required aria-describedby="consent-error" />
+            <label for="consent">
+              I agree that Auto Router may use these details to reply to my enquiry, as described in the
+              <a href="/privacy">privacy notice</a>.
+            </label>
+          </div>
+          <p class="error" id="consent-error" hidden>Please confirm so we can reply.</p>
+
+          <button class="btn btn-primary submit" type="submit">
+            Send message <Icon name="arrow" size={18} />
+          </button>
+          <p id="form-status" class="status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+
+      <aside class="aside" aria-label="Other ways to reach us">
+        <div class="card">
+          <span class="icon-badge"><Icon name="users" size={20} /></span>
+          <h2 class="h3">What a demo covers</h2>
+          <ul class="ticks">
+            <li><Icon name="check" size={18} />Install on your host in under a minute</li>
+            <li><Icon name="check" size={18} />Live routing decisions on your own repository</li>
+            <li><Icon name="check" size={18} />Reading your savings dashboard after a week</li>
+            <li><Icon name="check" size={18} />Tuning thresholds in <code>capabilities.yaml</code></li>
+          </ul>
+        </div>
+        <div class="card">
+          <span class="icon-badge"><Icon name="mail" size={20} /></span>
+          <h2 class="h3">Prefer email?</h2>
+          <p class="muted">Write to <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a>.</p>
+        </div>
+        <div class="card">
+          <span class="icon-badge"><Icon name="github" size={20} /></span>
+          <h2 class="h3">Found a bug?</h2>
+          <p class="muted">Open an issue on <a href={`${SITE.repoUrl}/issues`} rel="noopener">GitHub</a> with your host, version and the output of <code>auto-router --version</code>.</p>
+        </div>
+      </aside>
+    </div>
+  </section>
+</BaseLayout>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("#contact-form");
+  const status = document.querySelector<HTMLElement>("#form-status");
+
+  if (form && status) {
+    const started = form.querySelector<HTMLInputElement>("#startedAt");
+    if (started) started.value = String(Date.now());
+
+    const requested = new URLSearchParams(window.location.search).get("type");
+    const typeSelect = form.querySelector<HTMLSelectElement>("#type");
+    if (requested && typeSelect && [...typeSelect.options].some(option => option.value === requested)) {
+      typeSelect.value = requested;
+    }
+
+    const checks: Array<[string, (field: HTMLInputElement | HTMLTextAreaElement) => boolean]> = [
+      ["name", field => field.value.trim().length > 0],
+      ["email", field => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(field.value.trim())],
+      ["message", field => field.value.trim().length >= 10],
+      ["consent", field => (field as HTMLInputElement).checked]
+    ];
+
+    const validate = (): HTMLElement | null => {
+      let firstInvalid: HTMLElement | null = null;
+      for (const [id, isValid] of checks) {
+        const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#${id}`);
+        const error = form.querySelector<HTMLElement>(`#${id}-error`);
+        if (!field || !error) continue;
+        const ok = isValid(field);
+        field.setAttribute("aria-invalid", String(!ok));
+        error.hidden = ok;
+        if (!ok && !firstInvalid) firstInvalid = field;
+      }
+      return firstInvalid;
+    };
+
+    // The server's rules are stricter than the client's (for example maximum lengths), so
+    // fields it rejects are marked the same way as client-side failures.
+    const highlightServerErrors = (body: unknown): boolean => {
+      const fields = (body as { fields?: unknown } | null)?.fields;
+      if (!Array.isArray(fields)) return false;
+      let firstInvalid: HTMLElement | null = null;
+      for (const name of fields) {
+        if (typeof name !== "string" || !/^[a-zA-Z]+$/.test(name)) continue;
+        const field = form.querySelector<HTMLElement>(`#${name}`);
+        if (!field?.matches("select, textarea, input:not([type=hidden])") || field.closest(".trap")) continue;
+        field.setAttribute("aria-invalid", "true");
+        const error = form.querySelector<HTMLElement>(`#${name}-error`);
+        if (error) error.hidden = false;
+        firstInvalid ??= field;
+      }
+      firstInvalid?.focus();
+      return firstInvalid !== null;
+    };
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      form.querySelectorAll("[aria-invalid]").forEach(field => field.removeAttribute("aria-invalid"));
+      const invalid = validate();
+      if (invalid) {
+        status.textContent = "Please fix the highlighted fields.";
+        invalid.focus();
+        return;
+      }
+
+      const button = form.querySelector<HTMLButtonElement>("button[type=submit]");
+      if (button) button.disabled = true;
+      status.textContent = "Sending…";
+
+      try {
+        const response = await fetch(form.action, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(Object.fromEntries(new FormData(form)))
+        });
+        if (response.ok) {
+          form.reset();
+          status.textContent = "Thanks — your message is on its way. We'll reply within two working days.";
+        } else if (response.status === 429) {
+          status.textContent = "Too many messages from your network. Please try again in a few minutes.";
+        } else if (response.status === 400 && highlightServerErrors(await response.json().catch(() => null))) {
+          status.textContent = "Please fix the highlighted fields.";
+        } else {
+          status.textContent = "We couldn't send your message. Please check the form or email us directly.";
+        }
+      } catch {
+        status.textContent = "Network error. Please try again, or email us directly.";
+      } finally {
+        if (button) button.disabled = false;
+      }
+    });
+  }
+</script>
+
+<style>
+  .contact .split {
+    align-items: start;
+  }
+  .form-card {
+    padding: clamp(1.25rem, 3vw, 2.25rem);
+  }
+  form {
+    display: grid;
+    gap: 1.25rem;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+  }
+  .field {
+    display: grid;
+    gap: 0.45rem;
+  }
+  label {
+    font-weight: 600;
+  }
+  .optional,
+  .hint {
+    color: var(--text-faint);
+    font-weight: 400;
+    font-size: 0.9rem;
+    margin: 0;
+  }
+  .req {
+    color: var(--danger);
+  }
+  input,
+  select,
+  textarea {
+    width: 100%;
+    padding: 0.75rem 0.9rem;
+    font: inherit;
+    color: var(--text);
+    background: var(--bg-sunken);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+  }
+  textarea {
+    resize: vertical;
+  }
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--brand-soft);
+    outline-offset: 2px;
+  }
+  [aria-invalid="true"] {
+    border-color: var(--danger);
+  }
+  .error {
+    color: var(--danger);
+    font-size: 0.9rem;
+    margin: 0;
+  }
+  .check {
+    grid-template-columns: auto 1fr;
+    align-items: start;
+    gap: 0.75rem;
+  }
+  .check input {
+    width: 1.15rem;
+    height: 1.15rem;
+    margin-top: 0.2rem;
+    accent-color: var(--brand);
+  }
+  .check label {
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+  .trap {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .submit {
+    justify-self: start;
+  }
+  .submit:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .status:empty {
+    display: none;
+  }
+  .status {
+    margin: 0;
+    color: var(--text-muted);
+  }
+  .aside {
+    display: grid;
+    gap: 1.25rem;
+  }
+  .ticks {
+    list-style: none;
+    padding: 0;
+    margin: 1rem 0 0;
+    display: grid;
+    gap: 0.6rem;
+  }
+  .ticks li {
+    display: flex;
+    gap: 0.6rem;
+    color: var(--text-muted);
+  }
+  .ticks :global(svg) {
+    flex: none;
+    margin-top: 0.2rem;
+    color: var(--success);
+  }
+  @media (max-width: 640px) {
+    .row {
+      grid-template-columns: 1fr;
+    }
+    .submit {
+      justify-self: stretch;
+    }
+  }
+</style>

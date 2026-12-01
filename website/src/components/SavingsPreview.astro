@@ -1,0 +1,101 @@
+---
+import stats from "../data/savings/stats.json";
+
+const numberFormat = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const integerFormat = new Intl.NumberFormat("en-US");
+const usdFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+const period = `${dateFormat.format(new Date(stats.periodStart))} – ${dateFormat.format(new Date(stats.periodEnd))}`;
+const cards = [
+  { value: `${numberFormat.format(stats.savingsPercent)}%`, label: "Estimated cost reduction vs. direct parent-model reads" },
+  { value: numberFormat.format(stats.creditsSaved), label: `Credits saved (≈ ${usdFormat.format(stats.usdSaved)})` },
+  { value: `${numberFormat.format(stats.primaryTokensAvoided / 1_000_000)}M`, label: "Parent-model tokens kept out of context" },
+  { value: integerFormat.format(stats.eventCount), label: `Routed events, ${integerFormat.format(stats.cacheHits)} served from cache` }
+];
+
+// Direct vs routed comparison bars, drawn as SVG attributes (no inline styles, CSP-friendly).
+const maxCredits = Math.max(stats.directCredits, stats.routedCredits);
+const bars = [
+  { label: "Direct", value: stats.directCredits, className: "bar-direct" },
+  { label: "Routed", value: stats.routedCredits, className: "bar-routed" }
+].map(bar => ({ ...bar, width: Math.max(2, (bar.value / maxCredits) * 100) }));
+
+const maxTrend = Math.max(...stats.trend.map(point => point.creditsSaved));
+const chartDescription =
+  `Estimated cost: direct ${numberFormat.format(stats.directCredits)} credits versus routed ${numberFormat.format(stats.routedCredits)} credits. ` +
+  stats.trend.map(point => `${point.month}: ${numberFormat.format(point.creditsSaved)} credits saved`).join("; ") + ".";
+---
+<div class="savings-preview">
+  <div class="stats-grid">
+    {cards.map(card => (
+      <div class="card stat-card">
+        <span class="stat-value">{card.value}</span>
+        <span class="stat-label">{card.label}</span>
+      </div>
+    ))}
+  </div>
+
+  <div class="card chart-card">
+    <div class="chart-head">
+      <h3 class="h3">Direct vs. routed estimated cost</h3>
+      <span class="pill">{period}</span>
+    </div>
+    <svg class="compare-chart" viewBox="0 0 100 34" preserveAspectRatio="none" role="img" aria-label={chartDescription}>
+      {bars.map((bar, index) => (
+        <rect class={bar.className} x="0" y={index * 18} width={bar.width} height="14" rx="1.5" />
+      ))}
+    </svg>
+    <dl class="compare-legend">
+      {bars.map(bar => (
+        <div>
+          <dt><span class:list={["swatch", bar.className]} aria-hidden="true"></span>{bar.label}</dt>
+          <dd>{numberFormat.format(bar.value)} credits</dd>
+        </div>
+      ))}
+    </dl>
+
+    <h3 class="h3 trend-title">Credits saved per month</h3>
+    <ul class="trend-list">
+      {stats.trend.map(point => (
+        <li>
+          <span class="trend-month">{point.month}</span>
+          <svg class="trend-bar" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
+            <rect x="0" y="0" width={(point.creditsSaved / maxTrend) * 100} height="10" rx="2" />
+          </svg>
+          <span class="trend-value">{numberFormat.format(point.creditsSaved)}</span>
+        </li>
+      ))}
+    </ul>
+    <p class="faint chart-note">Estimates from real Auto Router usage, priced with bundled model pricing at $0.01 per Copilot credit. Not a billing statement.</p>
+  </div>
+</div>
+
+<style>
+  .savings-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; }
+  .stats-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .stat-card { display: flex; flex-direction: column; justify-content: flex-end; min-height: 170px; }
+  .stat-card:first-child .stat-value { background: var(--gradient); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .chart-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 22px; }
+  .chart-head h3, .trend-title { margin: 0; font-size: 1.1rem; }
+  .compare-chart { width: 100%; height: 76px; }
+  .bar-direct { fill: var(--text-faint); }
+  .bar-routed { fill: var(--brand); }
+  .compare-legend { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 14px 0 30px; }
+  .compare-legend div { display: flex; gap: 10px; align-items: baseline; }
+  .compare-legend dt { display: flex; align-items: center; gap: 8px; color: var(--text-muted); }
+  .compare-legend dd { margin: 0; font-weight: 600; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+  .swatch.bar-direct { background: var(--text-faint); }
+  .swatch.bar-routed { background: var(--brand); }
+  .trend-title { margin-bottom: 14px; }
+  .trend-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 12px; }
+  .trend-list li { display: grid; grid-template-columns: 90px minmax(0, 1fr) 64px; align-items: center; gap: 12px; }
+  .trend-month { color: var(--text-muted); font-size: .95rem; }
+  .trend-bar { width: 100%; height: 12px; }
+  .trend-bar rect { fill: var(--brand-soft); }
+  .trend-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .chart-note { margin: 24px 0 0; }
+  @media (max-width: 960px) { .savings-preview { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 480px) { .stats-grid { grid-template-columns: minmax(0, 1fr); } .stat-card { min-height: 0; } }
+</style>

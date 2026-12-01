@@ -1,0 +1,16 @@
+# Installed as /etc/logrotate.d/auto-router-site by the EC2 user data.
+# Access logs are deleted after 30 days, as promised in the privacy notice.
+/opt/auto-router/website/deploy/logs/*.log {
+  daily
+  rotate 30
+  maxage 30
+  missingok
+  notifempty
+  compress
+  delaycompress
+  dateext
+  sharedscripts
+  postrotate
+    docker compose --project-directory /opt/auto-router/website/deploy kill -s USR1 nginx >/dev/null 2>&1 || true
+  endscript
+}

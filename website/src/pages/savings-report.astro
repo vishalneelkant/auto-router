@@ -1,0 +1,357 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Icon from "../components/Icon.astro";
+import bootstrap from "../data/savings/bootstrap.json";
+import stats from "../data/savings/stats.json";
+import { formatDate } from "../lib/url";
+
+const bootstrapJson = JSON.stringify(bootstrap).replace(/</g, "\\u003c");
+const periodStart = formatDate(new Date(stats.periodStart));
+const periodEnd = formatDate(new Date(stats.periodEnd));
+---
+<BaseLayout
+  title="Savings report"
+  description={`An interactive Auto Router savings report from real usage: an estimated ${Math.round(stats.savingsPercent)}% lower parent-model cost across ${stats.eventCount} routed events.`}
+>
+  <header class="page-hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container">
+      <p class="eyebrow">Savings report</p>
+      <h1 class="display h1">The receipts, <em>not the pitch</em>.</h1>
+      <p class="lede">
+        This is the same savings dashboard that ships with Auto Router (<code>auto-router --gains</code>), loaded with
+        a sanitised snapshot of our own team's usage.
+      </p>
+      <p class="snapshot-note" role="note">
+        <Icon name="database" size={18} />
+        <span>
+          Snapshot of real Auto Router usage, {periodStart}–{periodEnd}. Figures are estimates from configured model
+          rates, not billing. Paths, prompts and source were removed.
+        </span>
+      </p>
+    </div>
+  </header>
+
+  <div class="report container">
+    <section class="metric-grid" aria-label="Savings summary">
+      <article class="card metric">
+        <h2 class="stat-label">Estimated savings</h2>
+        <p id="savings" class="stat-value">N/A</p>
+        <p class="faint">Estimated credits saved</p>
+      </article>
+      <article class="card metric">
+        <h2 class="stat-label">Savings rate</h2>
+        <p id="savings-rate" class="stat-value">N/A</p>
+        <p class="faint">Compared with direct model cost</p>
+      </article>
+      <article class="card metric">
+        <h2 class="stat-label">Recorded events</h2>
+        <p id="event-count" class="stat-value">N/A</p>
+        <p class="faint">Merged metrics and telemetry</p>
+      </article>
+      <article class="card metric">
+        <h2 class="stat-label">Cache hits</h2>
+        <p id="cache-hits" class="stat-value">N/A</p>
+        <p class="faint">Recorded cache-hit events</p>
+      </article>
+    </section>
+
+    <section id="history-empty-state" class="card" hidden aria-live="polite">
+      <h2 class="h3">No Auto Router history loaded</h2>
+      <p class="muted">Select report files below. The dashboard does not invent or prefill values.</p>
+    </section>
+
+    <div class="panels">
+      <section class="card panel" aria-labelledby="comparison-title">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Credit comparison</p>
+            <h2 id="comparison-title" class="h3">Direct vs. routed</h2>
+          </div>
+          <span class="pill pill-warning">Estimates</span>
+        </div>
+        <p class="muted">Configured model rates applied to the recorded token evidence.</p>
+        <div id="cost-comparison" class="comparison" aria-live="polite">
+          <p class="faint">Loading the cost comparison…</p>
+        </div>
+      </section>
+
+      <section class="card panel" aria-labelledby="trend-title">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">History</p>
+            <h2 id="trend-title" class="h3">Savings by month</h2>
+          </div>
+          <span class="legend"><i aria-hidden="true"></i> Estimated credits saved</span>
+        </div>
+        <p class="muted">Events without timestamps remain included in the totals above.</p>
+        <div class="chart-scroll">
+          <svg id="trend" role="img" aria-label="Estimated credits saved by month" viewBox="0 0 760 240"></svg>
+        </div>
+      </section>
+    </div>
+
+    <section id="warnings-panel" class="card warnings" aria-labelledby="warnings-title" hidden>
+      <p class="eyebrow">Review needed</p>
+      <h2 id="warnings-title" class="h3">Data quality and availability</h2>
+      <ul id="warnings"></ul>
+    </section>
+
+    <section class="card panel sources" aria-labelledby="source-title">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">Try it with your data</p>
+          <h2 id="source-title" class="h3">Load your own report files</h2>
+        </div>
+        <button id="refresh-button" class="btn btn-primary" type="button" disabled>Refresh dashboard</button>
+      </div>
+      <p class="muted">
+        Already running Auto Router? Select your <code>metrics.jsonl</code>, optional <code>telemetry.jsonl</code> and
+        <code>model_pricing.yaml</code> from <code>~/.auto-router</code>. Files are processed in your browser and
+        never uploaded.
+      </p>
+      <div class="file-grid">
+        <label class="file-drop" for="metrics-file" data-file-role="metrics">
+          <span class="file-title">Metrics JSONL <span class="pill pill-brand">Required</span></span>
+          <span class="faint">Drop <code>metrics.jsonl</code> or browse</span>
+          <span class="file-name" id="metrics-file-name">No file selected</span>
+          <input id="metrics-file" type="file" accept=".jsonl,.ndjson,.json,text/plain,application/json" />
+        </label>
+        <label class="file-drop" for="telemetry-file" data-file-role="telemetry">
+          <span class="file-title">Telemetry JSONL <span class="pill">Optional</span></span>
+          <span class="faint">Drop <code>telemetry.jsonl</code> or browse</span>
+          <span class="file-name" id="telemetry-file-name">No file selected</span>
+          <input id="telemetry-file" type="file" accept=".jsonl,.ndjson,.json,text/plain,application/json" />
+        </label>
+        <label class="file-drop" for="pricing-file" data-file-role="pricing">
+          <span class="file-title">Model pricing YAML <span class="pill pill-brand">Required</span></span>
+          <span class="faint">Drop <code>model_pricing.yaml</code> or browse</span>
+          <span class="file-name" id="pricing-file-name">No file selected</span>
+          <input id="pricing-file" type="file" accept=".yaml,.yml,text/yaml,text/plain" />
+        </label>
+      </div>
+      <p id="refresh-status" class="status" role="status" aria-live="polite">Loading snapshot…</p>
+    </section>
+
+    <footer class="report-foot faint">
+      <p><strong>Estimate only.</strong> 1 Copilot credit = $0.01 USD. Values use configured model rates and are not verified or invoiced billing.</p>
+      <p>Source: <span id="source-summary">No files loaded.</span></p>
+      <p><a href="/case-studies/internal-usage">Read the case study behind these numbers <Icon name="arrow" size={14} /></a></p>
+    </footer>
+  </div>
+
+  <script id="dashboard-bootstrap" type="application/json" set:html={bootstrapJson}></script>
+  <script is:inline src="/assets/report/dashboard.js" defer></script>
+</BaseLayout>
+
+<style>
+  .snapshot-note {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    max-width: 52rem;
+    margin-top: 1.5rem;
+    padding: 0.9rem 1.1rem;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--warning);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-muted);
+  }
+  .snapshot-note :global(svg) {
+    flex: none;
+    margin-top: 0.15rem;
+    color: var(--warning);
+  }
+  .report {
+    display: grid;
+    gap: 1.5rem;
+    padding-bottom: var(--section-space);
+  }
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+  .metric h2 {
+    margin: 0;
+    font-weight: 500;
+  }
+  .metric p {
+    margin: 0.35rem 0 0;
+  }
+  .panels {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+    gap: 1.5rem;
+  }
+  .panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+  .panel-head h2 {
+    margin: 0.25rem 0 0;
+  }
+  .legend {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .legend i {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 3px;
+    background: var(--brand-soft);
+  }
+  .chart-scroll {
+    overflow-x: auto;
+    margin-top: 1rem;
+  }
+  .chart-scroll svg {
+    display: block;
+    height: 240px;
+  }
+  .file-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    margin-top: 1.25rem;
+  }
+  .file-drop {
+    position: relative;
+    display: grid;
+    gap: 0.4rem;
+    padding: 1.1rem;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--bg-sunken);
+    cursor: pointer;
+  }
+  .file-drop:hover,
+  .file-drop:focus-within,
+  .file-drop:global(.is-dragging) {
+    border-color: var(--brand-soft);
+  }
+  .file-drop:focus-within {
+    outline: 2px solid var(--brand-soft);
+    outline-offset: 2px;
+  }
+  .file-drop:global(.has-file) {
+    border-style: solid;
+    border-color: var(--success);
+  }
+  .file-title {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-weight: 600;
+  }
+  .file-name {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  .file-drop input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .status {
+    margin: 1rem 0 0;
+    color: var(--text-muted);
+  }
+  .status[data-state="success"] {
+    color: var(--success);
+  }
+  .status[data-state="error"] {
+    color: var(--danger);
+  }
+  .warnings {
+    border-color: var(--warning);
+  }
+  .warnings ul {
+    margin: 0.75rem 0 0;
+    color: var(--text-muted);
+  }
+  .report-foot p {
+    margin: 0.35rem 0;
+  }
+
+  /* Elements below are created at runtime by dashboard.js, so they need :global selectors. */
+  .comparison {
+    display: grid;
+    gap: 1.25rem;
+    margin-top: 1.5rem;
+  }
+  .comparison :global(.comparison-row) {
+    display: grid;
+    grid-template-columns: 8.5rem 1fr auto;
+    gap: 0.9rem;
+    align-items: center;
+  }
+  .comparison :global(.comparison-label) {
+    color: var(--text-muted);
+  }
+  .comparison :global(.bar-track) {
+    height: 0.85rem;
+    border-radius: 999px;
+    background: var(--surface-strong);
+    overflow: hidden;
+  }
+  .comparison :global(.bar) {
+    height: 100%;
+    border-radius: inherit;
+  }
+  .comparison :global(.bar.direct) {
+    background: var(--danger);
+  }
+  .comparison :global(.bar.routed) {
+    background: var(--gradient);
+  }
+  .comparison :global(.comparison-amount) {
+    font-family: var(--font-display);
+    font-size: 1.35rem;
+  }
+  #trend :global(rect[fill="#8474e3"]) {
+    fill: var(--brand-soft);
+  }
+  #trend :global(rect[fill="#df747b"]) {
+    fill: var(--danger);
+  }
+  #trend :global(line) {
+    stroke: var(--border-strong);
+  }
+  #trend :global(text) {
+    fill: var(--text-muted);
+    font-family: var(--font-body);
+    font-size: 13px;
+  }
+
+  @media (max-width: 960px) {
+    .metric-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .panels,
+    .file-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (max-width: 480px) {
+    .metric-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .comparison :global(.comparison-row) {
+      grid-template-columns: 1fr auto;
+    }
+    .comparison :global(.bar-track) {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+</style>

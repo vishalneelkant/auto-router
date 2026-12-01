@@ -1,0 +1,540 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import SectionHeading from "../components/SectionHeading.astro";
+import Terminal from "../components/Terminal.astro";
+import Icon from "../components/Icon.astro";
+import FaqList from "../components/FaqList.astro";
+import CtaBand from "../components/CtaBand.astro";
+import InstallCards from "../components/InstallCards.astro";
+import SavingsPreview from "../components/SavingsPreview.astro";
+import TestimonialGrid from "../components/TestimonialGrid.astro";
+import { SITE } from "../site.config";
+import { PROBLEM_POINTS, HOW_IT_WORKS, FEATURES, USPS, COMPARISON, HOSTS } from "../data/product";
+import { FAQ } from "../data/faq";
+import stats from "../data/savings/stats.json";
+import { getCollection } from "astro:content";
+import { formatDate } from "../lib/url";
+
+const posts = (await getCollection("blog", ({ data }) => !data.draft))
+  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf())
+  .slice(0, 3);
+const caseStudies = (await getCollection("case-studies")).sort((a, b) => a.data.order - b.data.order);
+
+const percent = `${Math.round(stats.savingsPercent)}%`;
+const tokensAvoided = `${(stats.primaryTokensAvoided / 1_000_000).toFixed(1)}M`;
+const highlightFeatures = FEATURES.slice(0, 6);
+
+const jsonLd = [
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    name: SITE.name,
+    applicationCategory: "DeveloperApplication",
+    operatingSystem: "Windows, macOS, Linux",
+    softwareVersion: SITE.version,
+    description: SITE.description,
+    url: SITE.url,
+    downloadUrl: SITE.repoUrl,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    publisher: { "@id": `${SITE.url}/#organization` }
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: SITE.name,
+    url: SITE.url,
+    publisher: { "@id": `${SITE.url}/#organization` }
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: FAQ.map(item => ({
+      "@type": "Question",
+      name: item.question,
+      acceptedAnswer: { "@type": "Answer", text: item.answer }
+    }))
+  }
+];
+---
+<BaseLayout title={SITE.name} jsonLd={jsonLd}>
+  <!-- Hero -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="grid-bg hero-grid" aria-hidden="true"></div>
+    <div class="container hero-inner">
+      <a class="hero-badge" href="/blog/savings-dashboard-0-3-3">
+        <span class="pill pill-brand">New</span>
+        <span>Savings dashboard in 0.3.3</span>
+        <Icon name="arrow" size={16} />
+      </a>
+      <h1 id="hero-title" class="display h1">Route the bulk.<br /><em>Keep the judgment.</em></h1>
+      <p class="lede hero-lede">
+        Auto Router is a context-aware plugin for GitHub Copilot CLI and Claude Code. It keeps large reads,
+        multi-file summaries and boilerplate out of your expensive parent model — with deterministic routing
+        you can read, and savings you can measure.
+      </p>
+      <div class="btn-row hero-cta">
+        <a class="btn btn-primary" href="/contact?type=demo">Request a demo <Icon name="arrow" size={18} /></a>
+        <a class="btn btn-ghost" href="#get-started"><Icon name="terminal" size={18} /> Install in 30 seconds</a>
+      </div>
+      <dl class="hero-stats">
+        <div><dt>Estimated cost reduction*</dt><dd>{percent}</dd></div>
+        <div><dt>Parent tokens avoided*</dt><dd>{tokensAvoided}</dd></div>
+        <div><dt>API keys required</dt><dd>0</dd></div>
+        <div><dt>Supported CLI hosts</dt><dd>2</dd></div>
+      </dl>
+      <p class="faint hero-footnote">*Estimates from 7 weeks of real usage. <a href="/savings-report">See the full report</a>.</p>
+    </div>
+  </section>
+
+  <!-- 01 Problem -->
+  <section class="section" id="problem" aria-labelledby="problem-title">
+    <div class="container split">
+      <div>
+        <SectionHeading
+          id="problem-title"
+          eyebrow="01 / The problem"
+          title="Your best model is <em>reading files</em> for a living."
+          lede="AI coding agents send everything to the parent model. Most of those tokens are raw source the model skims once and forgets."
+        />
+        <ul class="problem-list">
+          {PROBLEM_POINTS.map(point => (
+            <li>
+              <h3 class="h3">{point.title}</h3>
+              <p class="muted">{point.body}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <figure class="card context-figure">
+        <figcaption>
+          <span class="h3">Parent-model context window</span>
+          <span class="sample-badge">Illustrative</span>
+        </figcaption>
+        <div class="context-row">
+          <p class="context-label">Without Auto Router</p>
+          <div class="context-bar" role="img" aria-label="Without Auto Router: about 70% raw source, 20% conversation, 10% reasoning headroom">
+            <span class="seg seg-source w-70">Raw source</span>
+            <span class="seg seg-convo w-20">Chat</span>
+            <span class="seg seg-free w-10"></span>
+          </div>
+        </div>
+        <div class="context-row">
+          <p class="context-label">With Auto Router</p>
+          <div class="context-bar" role="img" aria-label="With Auto Router: about 10% summaries, 20% conversation, 70% reasoning headroom">
+            <span class="seg seg-summary w-10"></span>
+            <span class="seg seg-convo w-20">Chat</span>
+            <span class="seg seg-free w-70">Headroom for reasoning</span>
+          </div>
+        </div>
+        <ul class="context-legend" aria-hidden="true">
+          <li><i class="seg-source"></i>Raw file contents</li>
+          <li><i class="seg-summary"></i>Grounded summaries</li>
+          <li><i class="seg-convo"></i>Conversation</li>
+          <li><i class="seg-free"></i>Free context</li>
+        </ul>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 02 How it works -->
+  <section class="section" id="how-it-works" aria-labelledby="how-title">
+    <div class="container">
+      <SectionHeading
+        id="how-title"
+        eyebrow="02 / How it works"
+        title="Policy in. <em>Right worker</em> out."
+        lede="Auto Router sits in your host's hooks. It never replaces your agent — it decides, deterministically, who should do the heavy lifting."
+      />
+      <ol class="steps">
+        {HOW_IT_WORKS.map(step => (
+          <li class="card step">
+            <span class="step-num" aria-hidden="true">{step.step}</span>
+            <h3 class="h3">{step.title}</h3>
+            <p class="muted">{step.body}</p>
+          </li>
+        ))}
+      </ol>
+
+      <div class="flow" role="group" aria-label="Routing flow">
+        <div class="flow-node flow-input">
+          <span class="faint">Agent request</span>
+          <strong>view / Read / prompt</strong>
+        </div>
+        <div class="flow-arrow" aria-hidden="true"><Icon name="arrow" size={22} /></div>
+        <div class="flow-node flow-policy">
+          <span class="faint">Deterministic policy</span>
+          <strong>capabilities.yaml</strong>
+          <ul class="signal-list">
+            <li>risk</li><li>operation</li><li>file size</li><li>context use</li><li>references</li><li>task count</li>
+          </ul>
+        </div>
+        <div class="flow-arrow" aria-hidden="true"><Icon name="arrow" size={22} /></div>
+        <ul class="flow-routes">
+          <li><Icon name="search" size={18} /><span><strong>bulk-reader</strong> large reads and searches</span></li>
+          <li><Icon name="code" size={18} /><span><strong>bulk-writer</strong> reference-based candidates</span></li>
+          <li><Icon name="graph" size={18} /><span><strong>knowledge-graph</strong> callers and impact</span></li>
+          <li><Icon name="users" size={18} /><span><strong>parallel-agents</strong> independent tasks</span></li>
+          <li class="route-parent"><Icon name="cpu" size={18} /><span><strong>parent model</strong> debugging, edits, risk</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 Features -->
+  <section class="section" id="features" aria-labelledby="features-title">
+    <div class="container">
+      <SectionHeading
+        id="features-title"
+        eyebrow="03 / What it does"
+        title="Everything the bulk needs. <em>Nothing it shouldn't touch.</em>"
+        lede="Each capability is conservative by default, observable, and backed by a safe fallback."
+      />
+      <div class="grid grid-3">
+        {highlightFeatures.map(feature => (
+          <article class="card feature-card">
+            <span class="icon-badge"><Icon name={feature.icon} /></span>
+            <h3 class="h3">{feature.title}</h3>
+            <p class="muted">{feature.summary}</p>
+          </article>
+        ))}
+      </div>
+      <div class="feature-detail">
+        <div>
+          <h3 class="h3">A read guided in real time</h3>
+          <p class="muted">
+            When an agent opens a large file to answer a narrow question, the pre-tool hook estimates the parent-context
+            tokens avoided and recommends the native quick-reader — only when the net saving is positive.
+          </p>
+          <ul class="check-list">
+            {FEATURES[0].points.map(point => <li><Icon name="check" size={18} />{point}</li>)}
+          </ul>
+          <a class="btn btn-ghost" href="/features">Explore all features <Icon name="arrow" size={18} /></a>
+        </div>
+        {FEATURES[0].terminal && (
+          <Terminal title={FEATURES[0].terminal.title} lines={FEATURES[0].terminal.lines} caption="Illustrative output. Numbers vary by file." />
+        )}
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 Why Auto Router -->
+  <section class="section" id="why" aria-labelledby="why-title">
+    <div class="container">
+      <SectionHeading
+        id="why-title"
+        eyebrow="04 / Why Auto Router"
+        title="Built for teams who <em>read the policy</em>."
+        lede="Routing you can audit, savings you can verify, and a parent model that never loses control."
+      />
+      <div class="grid grid-3">
+        {USPS.map(usp => (
+          <article class="usp">
+            <span class="icon-badge"><Icon name={usp.icon} /></span>
+            <h3 class="h3">{usp.title}</h3>
+            <p class="muted">{usp.body}</p>
+          </article>
+        ))}
+      </div>
+
+      <div class="table-wrap compare-table">
+        <table class="data-table">
+          <caption class="visually-hidden">How common agent tasks are handled with and without Auto Router</caption>
+          <thead>
+            <tr><th scope="col">Task</th><th scope="col">Without Auto Router</th><th scope="col">With Auto Router</th></tr>
+          </thead>
+          <tbody>
+            {COMPARISON.map(row => (
+              <tr>
+                <th scope="row">{row.label}</th>
+                <td class="muted">{row.without}</td>
+                <td><span class="with-cell"><Icon name="check" size={16} />{row.with}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 Evidence -->
+  <section class="section" id="evidence" aria-labelledby="evidence-title">
+    <div class="container">
+      <SectionHeading
+        id="evidence-title"
+        eyebrow="05 / The evidence"
+        title="Real usage. <em>Real numbers.</em>"
+        lede="A sanitised snapshot of seven weeks of Auto Router routing, rendered by the same dashboard code that ships with the plugin."
+      />
+      <SavingsPreview />
+      <div class="btn-row evidence-cta">
+        <a class="btn btn-primary" href="/savings-report">Open the interactive report <Icon name="arrow" size={18} /></a>
+        <a class="btn btn-ghost" href="/case-studies/internal-usage">Read the case study</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Testimonials & case studies -->
+  <section class="section" id="customers" aria-labelledby="customers-title">
+    <div class="container">
+      <SectionHeading
+        id="customers-title"
+        eyebrow="Customers"
+        title="What teams <em>are saying</em>."
+        lede="Quotes marked “Sample” are illustrative placeholders until customer stories are approved for publication."
+      />
+      <TestimonialGrid />
+      <div class="case-grid">
+        {caseStudies.map(study => (
+          <a class="card card-link case-card" href={`/case-studies/${study.id}`}>
+            <div class="case-meta">
+              <span class="pill">{study.data.industry}</span>
+              {study.data.placeholder && <span class="sample-badge">Sample</span>}
+            </div>
+            <h3 class="h3">{study.data.title}</h3>
+            <p class="stat-value case-metric">{study.data.metrics[0].value}</p>
+            <p class="faint">{study.data.metrics[0].label}</p>
+            <span class="read-more">Read case study <Icon name="arrow" size={16} /></span>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Host support & security -->
+  <section class="section" id="trust" aria-labelledby="trust-title">
+    <div class="container split trust-split">
+      <div>
+        <SectionHeading
+          id="trust-title"
+          eyebrow="Trust & compatibility"
+          title="Private by default. <em>Honest</em> about support."
+          lede="Auto Router runs on your machine, uses CLIs you already authenticate, and tells you exactly what has and hasn't been validated."
+        />
+        <ul class="check-list">
+          <li><Icon name="lock" size={18} />Telemetry excludes source, prompts, worker responses, credentials and secrets</li>
+          <li><Icon name="shield" size={18} />Sensitive paths and binary inputs bypass delegation and caching</li>
+          <li><Icon name="eye" size={18} />No worker writes source files — the parent reviews and applies</li>
+          <li><Icon name="chart" size={18} />The savings dashboard is a local static page; nothing is uploaded</li>
+        </ul>
+        <a class="btn btn-ghost" href="/security">Security &amp; data protection <Icon name="arrow" size={18} /></a>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <caption class="visually-hidden">Host support status</caption>
+          <thead><tr><th scope="col">Host</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+            {HOSTS.map(host => (
+              <tr>
+                <th scope="row"><span class="host-name">{host.name}</span><span class="faint host-detail">{host.detail}</span></th>
+                <td><span class:list={["pill", host.tone === "success" ? "pill-success" : "pill-warning"]}>{host.status}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Get started -->
+  <section class="section" id="get-started" aria-labelledby="install-title">
+    <div class="container">
+      <SectionHeading
+        id="install-title"
+        eyebrow="06 / Get started"
+        title="Running in <em>30 seconds</em>."
+        lede="Install from your host's plugin manager, authenticate the CLI you already use, and restart. No API key, no account."
+        center
+      />
+      <InstallCards />
+      <p class="center faint install-foot">Then run <code>auto-router --gains</code> after a week of normal work to see your own estimated savings.</p>
+    </div>
+  </section>
+
+  <!-- Blog -->
+  <section class="section" id="news" aria-labelledby="news-title">
+    <div class="container">
+      <div class="news-head">
+        <SectionHeading id="news-title" eyebrow="Blog & news" title="Updates and <em>insights</em>." />
+        <a class="btn btn-ghost" href="/blog">All posts <Icon name="arrow" size={18} /></a>
+      </div>
+      <div class="grid grid-3">
+        {posts.map(post => (
+          <a class="card card-link post-card" href={`/blog/${post.id}`}>
+            <div class="post-meta faint">
+              <span class="pill pill-brand">{post.data.category}</span>
+              <time datetime={post.data.pubDate.toISOString()}>{formatDate(post.data.pubDate)}</time>
+            </div>
+            <h3 class="h3">{post.data.title}</h3>
+            <p class="muted">{post.data.description}</p>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section" id="faq" aria-labelledby="faq-title">
+    <div class="container faq-split">
+      <SectionHeading
+        id="faq-title"
+        eyebrow="FAQ"
+        title="Questions, <em>answered</em>."
+        lede="Can't find what you need?"
+      >
+        <a class="btn btn-ghost" href="/contact?type=support">Contact support</a>
+      </SectionHeading>
+      <FaqList items={FAQ} />
+    </div>
+  </section>
+
+  <CtaBand />
+</BaseLayout>
+
+<style>
+  .hero { position: relative; isolation: isolate; padding-block: clamp(64px, 11vw, 140px) clamp(64px, 9vw, 112px); overflow: hidden; }
+  .hero-grid { position: absolute; inset: 0; z-index: -1; }
+  .hero-inner { text-align: center; }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 28px;
+    padding: 6px 14px 6px 6px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: .92rem;
+    text-decoration: none;
+  }
+  .hero-badge:hover { color: var(--text); border-color: var(--border-strong); }
+  .hero-lede { margin: 1.6rem auto 2.2rem; }
+  .hero-cta { justify-content: center; }
+  .hero-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    max-width: 880px;
+    margin: clamp(48px, 7vw, 80px) auto 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+  .hero-stats div { display: flex; flex-direction: column-reverse; padding: 22px 16px; }
+  .hero-stats div + div { border-left: 1px solid var(--border); }
+  .hero-stats dt { color: var(--text-muted); font-size: .88rem; }
+  .hero-stats dd { margin: 0; font-family: var(--font-display); font-size: clamp(2.2rem, 4vw, 3rem); font-weight: 600; line-height: 1; }
+  .hero-footnote { margin-top: 16px; }
+
+  .problem-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; }
+  .problem-list li { padding-left: 20px; border-left: 2px solid var(--brand); }
+  .problem-list h3 { margin-bottom: .3em; font-size: 1.15rem; }
+  .problem-list p { margin: 0; }
+  .context-figure { margin: 0; }
+  .context-figure figcaption { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 28px; }
+  .context-figure figcaption .h3 { font-size: 1.1rem; }
+  .context-row + .context-row { margin-top: 26px; }
+  .context-label { margin-bottom: 10px; color: var(--text-muted); font-size: .92rem; }
+  .context-bar { display: flex; height: 54px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; }
+  .seg { display: flex; align-items: center; padding: 0 12px; overflow: hidden; white-space: nowrap; font-size: .82rem; font-weight: 500; }
+  .w-10 { flex: 0 0 10%; } .w-20 { flex: 0 0 20%; } .w-70 { flex: 0 0 70%; }
+  .seg-source { background: #df747b; color: #1b0a0c; }
+  .seg-summary { background: var(--brand-soft); color: #121212; }
+  .seg-convo { background: var(--surface-strong); color: var(--text); }
+  .seg-free { background: repeating-linear-gradient(135deg, transparent 0 8px, var(--surface) 8px 16px); color: var(--text-muted); }
+  .context-legend { display: flex; flex-wrap: wrap; gap: 10px 20px; list-style: none; margin: 26px 0 0; padding: 0; color: var(--text-muted); font-size: .85rem; }
+  .context-legend li { display: flex; align-items: center; gap: 8px; }
+  .context-legend i { width: 12px; height: 12px; border: 1px solid var(--border); border-radius: 3px; }
+
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+  .step-num { display: block; margin-bottom: 22px; color: var(--brand-soft); font-family: var(--font-mono); font-size: .85rem; }
+  .step h3 { font-size: 1.15rem; }
+  .step p { margin: 0; font-size: .97rem; }
+  .flow {
+    display: grid;
+    grid-template-columns: minmax(0, .8fr) auto minmax(0, 1fr) auto minmax(0, 1.2fr);
+    align-items: center;
+    gap: 16px;
+    margin-top: 40px;
+    padding: clamp(20px, 3vw, 32px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-sunken);
+  }
+  .flow-node { display: flex; flex-direction: column; gap: 6px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+  .flow-node strong { font-family: var(--font-mono); font-size: .92rem; font-weight: 500; }
+  .flow-policy { border-color: rgb(112 101 240 / 50%); background: var(--brand-tint); }
+  .signal-list { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 8px 0 0; padding: 0; }
+  .signal-list li { padding: 2px 8px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: .75rem; color: var(--text-muted); }
+  .flow-arrow { color: var(--brand-soft); }
+  .flow-routes { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .flow-routes li { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: .9rem; color: var(--text-muted); }
+  .flow-routes li :global(svg) { flex: none; color: var(--brand-soft); }
+  .flow-routes strong { font-family: var(--font-mono); font-weight: 500; color: var(--text); margin-right: 6px; }
+  .flow-routes .route-parent { border-color: rgb(60 207 157 / 40%); }
+  .flow-routes .route-parent :global(svg) { color: var(--success); }
+
+  .feature-card h3 { font-size: 1.15rem; }
+  .feature-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: clamp(28px, 5vw, 64px);
+    align-items: center;
+    margin-top: clamp(40px, 6vw, 72px);
+  }
+  .check-list { list-style: none; margin: 0 0 28px; padding: 0; display: grid; gap: 12px; }
+  .check-list li { display: flex; gap: 12px; align-items: flex-start; color: var(--text-muted); }
+  .check-list li :global(svg) { flex: none; margin-top: 4px; color: var(--success); }
+
+  .usp { padding: 8px 4px; }
+  .usp h3 { font-size: 1.15rem; }
+  .compare-table { margin-top: clamp(40px, 6vw, 64px); }
+  .compare-table th[scope="row"] { color: var(--text); font-weight: 500; font-size: .95rem; letter-spacing: 0; text-transform: none; }
+  .with-cell { display: inline-flex; gap: 10px; align-items: flex-start; }
+  .with-cell :global(svg) { flex: none; margin-top: 4px; color: var(--success); }
+
+  .evidence-cta { margin-top: 28px; }
+
+  .case-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 20px; }
+  .case-card { display: flex; flex-direction: column; }
+  .case-meta { display: flex; gap: 8px; align-items: center; margin-bottom: 18px; }
+  .case-card h3 { font-size: 1.1rem; }
+  .case-metric { margin: auto 0 0; padding-top: 18px; }
+  .case-card .faint { margin: 6px 0 18px; }
+  .read-more { display: inline-flex; align-items: center; gap: 6px; color: var(--brand-soft); font-weight: 500; }
+
+  .trust-split { align-items: start; }
+  .host-name { display: block; color: var(--text); font-weight: 500; font-size: 1rem; letter-spacing: 0; text-transform: none; }
+  .host-detail { display: block; margin-top: 4px; font-size: .85rem; letter-spacing: 0; text-transform: none; font-weight: 400; }
+
+  .install-foot { margin-top: 28px; }
+
+  .news-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: clamp(36px, 5vw, 56px); }
+  .news-head :global(.section-head) { margin-bottom: 0; }
+  .post-card { display: flex; flex-direction: column; }
+  .post-meta { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .post-card h3 { font-size: 1.15rem; }
+
+  .faq-split { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); gap: clamp(32px, 6vw, 80px); align-items: start; }
+  .faq-split :global(.section-head) { position: sticky; top: 110px; }
+
+  @media (max-width: 1080px) {
+    .flow { grid-template-columns: minmax(0, 1fr); }
+    .flow-arrow { justify-self: center; transform: rotate(90deg); }
+  }
+  @media (max-width: 960px) {
+    .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .feature-detail, .faq-split { grid-template-columns: minmax(0, 1fr); }
+    .faq-split :global(.section-head) { position: static; }
+    .case-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 720px) {
+    .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hero-stats div:nth-child(3) { border-left: 0; }
+    .hero-stats div:nth-child(n + 3) { border-top: 1px solid var(--border); }
+  }
+  @media (max-width: 560px) {
+    .steps { grid-template-columns: minmax(0, 1fr); }
+    .h1 br { display: none; }
+  }
+</style>

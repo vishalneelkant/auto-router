@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.astro/
+api/node_modules/
+deploy/.env
+deploy/logs/
+deploy/terraform/.terraform/
+deploy/terraform/*.tfstate
+deploy/terraform/*.tfstate.*
+deploy/terraform/*.tfvars
+!deploy/terraform/*.tfvars.example
+e2e/test-results/
+e2e/playwright-report/

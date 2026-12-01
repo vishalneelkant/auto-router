@@ -1,0 +1,17 @@
+{
+  "name": "auto-router-contact-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Contact and demo request endpoint for auto-router.in. Validates submissions and forwards them through Amazon SES.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.700.0"
+  }
+}

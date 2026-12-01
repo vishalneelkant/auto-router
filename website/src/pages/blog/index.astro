@@ -1,0 +1,90 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Icon from "../../components/Icon.astro";
+import { getCollection } from "astro:content";
+import { formatDate } from "../../lib/url";
+
+const posts = (await getCollection("blog", ({ data }) => !data.draft)).sort(
+  (a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()
+);
+const [featured, ...rest] = posts;
+---
+<BaseLayout
+  title="Blog & news"
+  description="Auto Router release notes, engineering deep dives and industry insight on the real cost of AI coding agents and context windows."
+>
+  <header class="page-hero">
+    <div class="glow" aria-hidden="true"></div>
+    <div class="container">
+      <p class="eyebrow">Blog &amp; news</p>
+      <h1 class="display h1">Notes from the <em>router</em>.</h1>
+      <p class="lede">Releases, engineering decisions and what we are learning about the economics of AI coding agents.</p>
+      <a class="btn btn-ghost rss" href="/rss.xml"><Icon name="rss" size={18} /> Subscribe via RSS</a>
+    </div>
+  </header>
+
+  <section class="section" aria-label="Posts">
+    <div class="container">
+      {featured && (
+        <a class="card card-link featured" href={`/blog/${featured.id}`}>
+          <div class="post-meta faint">
+            <span class="pill pill-brand">{featured.data.category}</span>
+            <time datetime={featured.data.pubDate.toISOString()}>{formatDate(featured.data.pubDate)}</time>
+            <span><Icon name="clock" size={14} /> {featured.data.readingMinutes} min read</span>
+          </div>
+          <h2 class="h2">{featured.data.title}</h2>
+          <p class="lede">{featured.data.description}</p>
+          <span class="read-more">Read post <Icon name="arrow" size={16} /></span>
+        </a>
+      )}
+      <div class="grid grid-2 list">
+        {rest.map(post => (
+          <a class="card card-link" href={`/blog/${post.id}`}>
+            <div class="post-meta faint">
+              <span class="pill pill-brand">{post.data.category}</span>
+              <time datetime={post.data.pubDate.toISOString()}>{formatDate(post.data.pubDate)}</time>
+              <span><Icon name="clock" size={14} /> {post.data.readingMinutes} min read</span>
+            </div>
+            <h2 class="h3">{post.data.title}</h2>
+            <p class="muted">{post.data.description}</p>
+          </a>
+        ))}
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .rss {
+    margin-top: 1.5rem;
+  }
+  .featured {
+    display: block;
+    padding: clamp(1.5rem, 4vw, 3rem);
+    background: radial-gradient(circle at 85% 0%, var(--brand-tint), transparent 55%), var(--surface);
+  }
+  .post-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: center;
+    font-size: 0.9rem;
+    margin-bottom: 1rem;
+  }
+  .post-meta span {
+    display: inline-flex;
+    gap: 0.3rem;
+    align-items: center;
+  }
+  .read-more {
+    display: inline-flex;
+    gap: 0.4rem;
+    align-items: center;
+    margin-top: 1.25rem;
+    color: var(--brand-soft);
+    font-weight: 600;
+  }
+  .list {
+    margin-top: 1.5rem;
+  }
+</style>
