@@ -2,5 +2,24 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "auto-router",
   "version": "0.3.4",
-  "description": "Context-aware routing for Copilot CLI and Claude Code"
+  "description": "Context-aware task routing and context management for Codex, GitHub Copilot CLI, and Claude Code",
+  "extensions": {
+    "com.openai": {
+      "hooks": "./hooks/codex-hooks.json",
+      "onboardingSkill": "./skills/codex-onboarding/SKILL.md",
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "Auto Router",
+        "shortDescription": "Context-aware coding routes",
+        "longDescription": "Adds conservative task-profile guidance, reusable bulk-reading workflows, and an optional local code relationship graph. Recommendations are advisory and do not change the selected Codex model.",
+        "developerName": "Vishal Neelkanth",
+        "category": "Productivity",
+        "capabilities": ["Read", "Analyze"],
+        "defaultPrompt": [
+          "Use Auto Router to inspect code relationships and summarize the relevant files.",
+          "Use Auto Router for a bounded, reference-grounded code generation task."
+        ]
+      }
+    }
+  }
 }

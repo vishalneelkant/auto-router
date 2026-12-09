@@ -22,7 +22,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description="Add deterministic native-agent profile guidance to a host prompt."
     )
-    parser.add_argument("--host", choices=("claude", "copilot"), required=True)
+    parser.add_argument("--host", choices=("claude", "copilot", "codex"), required=True)
     args = parser.parse_args()
 
     try:

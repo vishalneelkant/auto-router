@@ -1,10 +1,10 @@
 # Auto Router
 
-Auto Router is a context-aware plugin for GitHub Copilot CLI and Claude Code CLI.
+Auto Router is a context-aware plugin for Codex, GitHub Copilot CLI, and Claude Code CLI.
 It makes deterministic routing decisions from task risk, operation, file size,
-estimated context use, references, and independent task count. Native agent
-guidance stays within the host; the bulk-reader and bulk-writer skills
-intentionally run authenticated CLI workers. The parent retains judgment,
+estimated context use, references, and independent task count. Bulk-reader
+guidance delegates through the host's native agent mechanism; bulk-writer can
+invoke authenticated Copilot or Claude CLI workers. The parent retains judgment,
 review, application, and verification.
 
 ## Release highlights
@@ -31,7 +31,7 @@ files still require parent review, application, and verification.
 | Feature | Current behavior |
 | --- | --- |
 | Native agent guidance | Conservative quick/standard/deep recommendations; enabled by default |
-| Automatic full-file read guidance | Recommends a host-native quick-reader only when estimated parent-context token savings are positive; starts no worker subprocess |
+| Automatic full-file read guidance | Claude/Copilot read hooks recommend a host-native quick-reader only when estimated parent-context savings are positive; Codex receives prompt-time guidance and does not intercept reads |
 | Bulk-writer | Reference-grounded generation of candidates only; recommendations require explicit opt-in |
 | Candidate batches | Exact target matching, path validation, and independent input/output budgets |
 | Graph and parallel routes | Structured actions for the parent, not automatic nested execution |
@@ -41,6 +41,7 @@ files still require parent review, application, and verification.
 
 | Host surface | Status and requirements |
 | --- | --- |
+| Codex desktop and CLI | Local plugin package with prompt-time advisory guidance, skills, and optional local graph MCP. Requires Python 3.10+ for hooks and PyYAML for CLI routes, plus hook trust review. Codex model selection is not changed; full-file read interception and Codex-native worker execution are not provided. |
 | GitHub Copilot CLI | Released target; requires authenticated `copilot`, Python, and PyYAML |
 | Claude Code CLI | Released target; requires authenticated `claude`, Python, and PyYAML |
 | Claude Desktop, local Code | Platform can load plugin hooks/agents/MCP; standalone worker CLI, Python/PATH, and authentication are still required. Real Desktop GUI end-to-end operation is not certified |
@@ -105,6 +106,30 @@ fallback is unchanged. This startup check does not require an existing
 repository graph database; build/update that graph separately before querying.
 
 ## Install
+
+### Codex desktop and CLI
+
+The repository includes a Codex plugin manifest and local marketplace entry.
+From a clone of the repository, add the marketplace, open the plugin browser,
+install Auto Router, and start a new session:
+
+```text
+codex plugin marketplace add .
+/plugins
+```
+
+Review and trust the Auto Router prompt hook in Codex before enabling it. The
+Codex package exposes the repository skills and local `code-review-graph` MCP
+server. The server needs Python and either an installed `code-review-graph`,
+`uvx`, or `pipx`; build or refresh the graph in the target repository before
+using graph results. Codex recommendations are advisory and do not switch the
+selected model. The Codex hook does not intercept full-file reads, and the
+bulk-writer skill invokes Copilot or Claude CLI workers rather than a Codex
+worker.
+
+The local stdio graph server and lifecycle hook require Codex to run on the
+desktop. Hook scripts must be available in the same local environment, and
+Codex asks you to review and trust bundled hooks before they run.
 
 Installation requires explicit repository read access and appropriate GitHub
 authentication, including organization SSO authorization where required.

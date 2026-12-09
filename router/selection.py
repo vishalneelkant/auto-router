@@ -276,6 +276,30 @@ def recommend_profile(
 
 def format_profile_hint(host: str, recommendation: ProfileRecommendation) -> str:
     """Format skill guidance separately from the existing native-agent hints."""
+    if host.strip().lower() == "codex":
+        guidance = {
+            "quick": (
+                "Prefer targeted reads and concise findings with path and line references. "
+                "For broad read-only work, use the bulk-reader skill and a Codex-native "
+                "subagent when useful. Do not launch an external worker CLI."
+            ),
+            "standard": (
+                "Keep implementation bounded to the requested scope. The parent reviews "
+                "the diff and performs requested verification."
+            ),
+            "deep": (
+                "Use direct reasoning for broad analysis. Split independent read-only "
+                "investigation across Codex-native subagents only when useful; keep "
+                "debugging and high-risk work with the parent."
+            ),
+        }
+        if recommendation.tier == "writer":
+            return ""
+        return (
+            f"Auto Router profile recommendation: {recommendation.profile_id}. "
+            f"{guidance[recommendation.tier]} This is advisory and does not change "
+            "the selected Codex model or authorize execution."
+        )
     if recommendation.kind == "skill" and recommendation.profile_id == "bulk-writer":
         backends = {"claude": "claude_code_cli", "copilot": "copilot_cli"}
         try:

@@ -22,7 +22,7 @@ def process_prompt_event(
     enabled: bool = True,
 ) -> dict[str, Any]:
     normalized_host = host.strip().lower()
-    if normalized_host == "claude":
+    if normalized_host in {"claude", "codex"}:
         prompt = event.get("prompt")
     elif normalized_host == "copilot":
         prompt = event.get("transformedPrompt")
@@ -48,6 +48,9 @@ def process_prompt_event(
 
     recommendation = recommend_profile(prompt)
     if recommendation is None:
+        return {}
+    if normalized_host == "codex" and recommendation.kind == "skill":
+        # The writer worker backends are Copilot and Claude CLIs, not Codex.
         return {}
 
     hint = format_profile_hint(normalized_host, recommendation)
