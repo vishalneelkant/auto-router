@@ -25,9 +25,14 @@ fi
 # nginx starts with a temporary self-signed certificate and serves the ACME webroot.
 docker compose up -d --build
 
+domain_args=(--domain "$DOMAIN")
+if getent ahosts "www.$DOMAIN" >/dev/null 2>&1; then
+  domain_args+=(--domain "www.$DOMAIN")
+fi
+
 docker compose run --rm certbot certonly \
   --webroot --webroot-path /var/www/certbot \
-  --domain "$DOMAIN" --domain "www.$DOMAIN" \
+  "${domain_args[@]}" \
   --email "$LETSENCRYPT_EMAIL" --agree-tos --no-eff-email \
   --non-interactive --keep-until-expiring \
   "${staging_args[@]}"
