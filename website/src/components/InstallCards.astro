@@ -2,30 +2,103 @@
 import Icon from "./Icon.astro";
 import { SITE } from "../site.config";
 
+const oneStepCommands = [
+  {
+    id: "unix",
+    label: "macOS / Linux",
+    command: SITE.install.oneStep.unix,
+    downloadHref: "/install.sh",
+    downloadName: "install.sh"
+  },
+  {
+    id: "windows",
+    label: "Windows PowerShell",
+    command: SITE.install.oneStep.windows,
+    downloadHref: "/install.ps1",
+    downloadName: "install.ps1"
+  }
+];
+
 const hosts = [
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    note: "Installs the plugin bundle, read-guard hooks, subagents, and graph MCP into ~/.gemini/config/plugins/auto-router.",
+    requirements: "Requires Python 3.10+ (zero third-party Python packages needed).",
+    commands: [SITE.install.antigravity]
+  },
+  {
+    id: "codex",
+    name: "Codex desktop",
+    note: "Or run the one-step installer above, then open /plugins in Codex and install Auto Router.",
+    requirements: "Requires Codex desktop and Python 3.10+.",
+    commands: [...SITE.install.codex]
+  },
   {
     id: "copilot",
     name: "GitHub Copilot CLI",
     note: "Then restart Copilot CLI.",
+    requirements: "Requires Python 3.10+ (no PyYAML install needed).",
     commands: [SITE.install.copilot]
   },
   {
     id: "claude",
     name: "Claude Code",
     note: "Then restart Claude Code.",
+    requirements: "Requires Python 3.10+ (no PyYAML install needed).",
     commands: [...SITE.install.claude]
   }
 ];
 ---
+<article class="card install-card one-step-card" aria-labelledby="install-one-step">
+  <div class="install-head">
+    <div>
+      <h3 id="install-one-step" class="h3">One-step installer (all detected hosts)</h3>
+      <p class="faint one-step-sub">Downloads Auto Router to <code>~/.auto-router/app</code>, adds the <code>auto-router</code> CLI, and configures Antigravity, Codex, Copilot CLI, and Claude Code automatically.</p>
+    </div>
+    <span class="pill pill-brand">Recommended</span>
+  </div>
+  <div class="one-step-grid">
+    {oneStepCommands.map(item => (
+      <div class="terminal">
+        <div class="terminal-bar" aria-hidden="true"><i></i><i></i><i></i><span>{item.label}</span></div>
+        <div class="cmd">
+          <pre tabindex="0"><span class="prompt">$ </span><code>{item.command}</code></pre>
+          <button class="copy-btn" type="button" data-copy={item.command} hidden>
+            <span class="copy-label">Copy</span>
+            <span class="visually-hidden"> command</span>
+          </button>
+        </div>
+      </div>
+    ))}
+  </div>
+  <div class="one-step-actions">
+    <a class="btn btn-ghost btn-sm" href="/install.sh" download="install.sh">Download install.sh</a>
+    <a class="btn btn-ghost btn-sm" href="/install.ps1" download="install.ps1">Download install.ps1</a>
+  </div>
+</article>
+
 <div class="install-grid">
   {hosts.map(host => (
     <article class="card install-card" aria-labelledby={`install-${host.id}`}>
       <div class="install-head">
         <h3 id={`install-${host.id}`} class="h3">{host.name}</h3>
-        <span class="pill pill-success">Released</span>
+        <div class="install-head-actions">
+          {host.commands.length > 1 && (
+            <button
+              class="copy-all-btn"
+              type="button"
+              data-copy={host.commands.join("\n")}
+              hidden
+            >
+              <span class="copy-label">Copy all</span>
+            </button>
+          )}
+          <span class="pill pill-success">Released</span>
+        </div>
       </div>
       <div class="terminal">
-        <div class="terminal-bar" aria-hidden="true"><i></i><i></i><i></i><span>{host.id === "copilot" ? "copilot" : "claude"}</span></div>
+        <div class="terminal-bar" aria-hidden="true"><i></i><i></i><i></i><span>{host.id}</span></div>
         {host.commands.map(command => (
           <div class="cmd">
             <pre tabindex="0"><span class="prompt">$ </span><code>{command}</code></pre>
@@ -36,7 +109,7 @@ const hosts = [
           </div>
         ))}
       </div>
-      <p class="faint install-note"><Icon name="check" size={16} /> {host.note} Requires Python 3.10+ and PyYAML.</p>
+      <p class="faint install-note"><Icon name="check" size={16} /> {host.note} {host.requirements}</p>
     </article>
   ))}
 </div>
@@ -46,7 +119,8 @@ const hosts = [
   // Progressive enhancement: copy buttons only appear when the Clipboard API is available.
   const status = document.querySelector<HTMLElement>(".copy-status");
   if (navigator.clipboard) {
-    document.querySelectorAll<HTMLButtonElement>(".copy-btn").forEach(button => {
+    document.querySelectorAll<HTMLButtonElement>(".copy-btn, .copy-all-btn").forEach(button => {
+      const defaultLabel = button.classList.contains("copy-all-btn") ? "Copy all" : "Copy";
       button.hidden = false;
       button.addEventListener("click", async () => {
         const label = button.querySelector<HTMLElement>(".copy-label");
@@ -58,27 +132,30 @@ const hosts = [
           if (label) label.textContent = "Select & copy";
           if (status) status.textContent = "Copy failed. Select the command text instead.";
         }
-        window.setTimeout(() => { if (label) label.textContent = "Copy"; }, 2000);
+        window.setTimeout(() => { if (label) label.textContent = defaultLabel; }, 2000);
       });
     });
   }
 </script>
 
 <style>
-  .install-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .one-step-card { margin-bottom: 20px; }
+  .one-step-sub { margin: 6px 0 0; }
+  .one-step-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; }
+  .one-step-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn-sm { padding: 8px 14px; font-size: .875rem; }
+  .install-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; }
   .install-card { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-  .install-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .install-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .install-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
   .install-head h3 { margin: 0; }
   .cmd { position: relative; border-top: 1px solid rgb(255 255 255 / 6%); }
   .cmd:first-of-type { border-top: 0; }
   .cmd pre { padding-right: 92px; }
   .cmd code { font-size: inherit; color: inherit; }
-  .copy-btn {
-    position: absolute;
-    right: 10px;
-    top: 50%;
-    transform: translateY(-50%);
-    min-height: 34px;
+  .copy-btn,
+  .copy-all-btn {
+    min-height: 32px;
     padding: 0 12px;
     border: 1px solid rgb(255 255 255 / 18%);
     border-radius: 8px;
@@ -87,9 +164,18 @@ const hosts = [
     font-size: .8rem;
     cursor: pointer;
   }
-  .copy-btn:hover { border-color: #9fa3fc; }
-  .copy-btn[hidden] { display: none; }
+  .copy-btn {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    min-height: 34px;
+  }
+  .copy-btn:hover,
+  .copy-all-btn:hover { border-color: #9fa3fc; }
+  .copy-btn[hidden],
+  .copy-all-btn[hidden] { display: none; }
   .install-note { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--text-muted); }
   .install-note :global(svg) { color: var(--success); flex: none; }
-  @media (max-width: 860px) { .install-grid { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 860px) { .install-grid, .one-step-grid { grid-template-columns: minmax(0, 1fr); } }
 </style>

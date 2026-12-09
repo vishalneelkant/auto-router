@@ -105,6 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
         _add_request_arguments(command_parser)
 
     subparsers.add_parser("report", add_help=False)
+    subparsers.add_parser("install", add_help=False)
 
     return parser
 
@@ -2283,6 +2284,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if effective_argv and effective_argv[0] == "report":
         from .gain import run_report
         return run_report(effective_argv[1:])
+    if effective_argv and effective_argv[0] == "install":
+        from .installer import run_install
+        return run_install(effective_argv[1:])
     parser = build_parser()
     try:
         namespace = parser.parse_args(effective_argv)

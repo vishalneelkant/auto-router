@@ -12,14 +12,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-import yaml
-
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 if str(PLUGIN_ROOT) not in sys.path:
   sys.path.insert(0, str(PLUGIN_ROOT))
 
 from router.chunking import command_length, split_text
 from router.compat import UTF8_TEXT_KWARGS, default_data_root, env_value
+from router.config_loader import ConfigLoadError, load_structured_config
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -91,12 +90,11 @@ def parse_args() -> argparse.Namespace:
 
 def load_profiles() -> dict:
   try:
-    with PROFILES_PATH.open(encoding="utf-8") as file:
-      config = yaml.safe_load(file)
+    config = load_structured_config(PROFILES_PATH, label="profile")
   except OSError as exc:
     raise RuntimeError(f"Unable to read profiles: {PROFILES_PATH}") from exc
-  except yaml.YAMLError as exc:
-    raise RuntimeError(f"Invalid profile YAML: {PROFILES_PATH}") from exc
+  except ConfigLoadError as exc:
+    raise RuntimeError(str(exc)) from exc
 
   if not isinstance(config, dict) or not isinstance(config.get("profiles"), dict):
     raise RuntimeError("Profile configuration must contain a profiles mapping.")

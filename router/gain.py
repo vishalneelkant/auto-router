@@ -13,9 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
-import yaml
-
 from .compat import default_data_root, env_value
+from .config_loader import ConfigLoadError, load_structured_config
 from .telemetry import telemetry_path as default_telemetry_path
 
 
@@ -119,11 +118,11 @@ def metrics_path() -> Path:
 
 def load_pricing(path: Path) -> PricingCatalog:
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = load_structured_config(path, label="pricing")
     except FileNotFoundError as exc:
         raise ValueError(f"Pricing file not found: {path}") from exc
-    except yaml.YAMLError as exc:
-        raise ValueError(f"Invalid pricing YAML: {path}: {exc}") from exc
+    except ConfigLoadError as exc:
+        raise ValueError(str(exc)) from exc
 
     if not isinstance(raw, dict) or not isinstance(raw.get("models"), dict):
         raise ValueError("Pricing file must contain a 'models' mapping.")

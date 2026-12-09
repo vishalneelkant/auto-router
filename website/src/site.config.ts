@@ -19,6 +19,16 @@ export const SITE = {
     x: ""
   },
   install: {
+    oneStep: {
+      unix: "curl -fsSL https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.sh | bash",
+      windows: "irm https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.ps1 | iex"
+    },
+    antigravity: "curl -fsSL https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.sh | bash -s -- --host antigravity",
+    codex: [
+      "git clone https://github.com/vishalneelkant/auto-router.git",
+      "cd auto-router",
+      "codex plugin marketplace add ."
+    ],
     copilot: "copilot plugin install vishalneelkant/auto-router",
     claude: [
       "claude plugin marketplace add https://github.com/vishalneelkant/auto-router.git",

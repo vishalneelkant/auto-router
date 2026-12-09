@@ -6,8 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-import yaml
-
+from .config_loader import ConfigLoadError, load_structured_config
 from .contracts import (
     SCHEMA_VERSION,
     Capability,
@@ -61,12 +60,11 @@ class CapabilityRegistry:
 
     def _load(self, path: Path) -> tuple[Capability, ...]:
         try:
-            with path.open(encoding="utf-8") as file:
-                payload = yaml.safe_load(file)
+            payload = load_structured_config(path, label="capability")
         except OSError as exc:
             raise RegistryError(f"Unable to read capability registry: {path}") from exc
-        except yaml.YAMLError as exc:
-            raise RegistryError(f"Invalid capability YAML: {path}") from exc
+        except ConfigLoadError as exc:
+            raise RegistryError(str(exc)) from exc
 
         if not isinstance(payload, dict):
             raise RegistryError("Capability registry must be a JSON-compatible object.")

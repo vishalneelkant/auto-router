@@ -80,7 +80,8 @@ jobs:
             tests/test_classifier.py \
             tests/test_gain.py \
             tests/test_router_gain.py \
-            tests/test_dashboard.py -v
+            tests/test_dashboard.py \
+            tests/test_installer_and_config.py -v
       - name: Run CLI and hook smoke checks
         run: |
           python router/cli.py --help >/dev/null

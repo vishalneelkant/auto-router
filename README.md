@@ -107,6 +107,20 @@ repository graph database; build/update that graph separately before querying.
 
 ## Install
 
+### One-step installer (all detected hosts)
+
+Install Auto Router (`~/.auto-router/app`), add the `auto-router` CLI shim, and configure detected hosts (**Antigravity**, **Codex**, **GitHub Copilot CLI**, and **Claude Code**) with no `pip install pyyaml` step required:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.sh | bash
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.ps1 | iex
+```
+
 ### Codex desktop and CLI
 
 The repository includes a Codex plugin manifest and local marketplace entry.

@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "profiles": {
+    "bulk-reader": {
+      "description": "Read and summarize large source files",
+      "models": [
+        {
+          "id": "speed",
+          "model": "gpt-6-luna",
+          "priority": 1
+        },
+        {
+          "id": "standard",
+          "model": "gpt-5-mini",
+          "priority": 2
+        },
+        {
+          "id": "quality-fallback",
+          "model": "claude-sonnet-4.6",
+          "priority": 3
+        },
+        {
+          "id": "claude-code",
+          "backend": "claude_code_cli",
+          "model": "haiku",
+          "priority": 1
+        }
+      ],
+      "max_output_tokens": 5000
+    },
+    "bulk-writer": {
+      "description": "Generate predictable repetitive code",
+      "models": [
+        {
+          "id": "speed",
+          "model": "gpt-6-luna",
+          "priority": 1
+        },
+        {
+          "id": "standard",
+          "model": "gpt-5-mini",
+          "priority": 2
+        },
+        {
+          "id": "quality-fallback",
+          "model": "claude-sonnet-4.6",
+          "priority": 3
+        },
+        {
+          "id": "claude-code",
+          "backend": "claude_code_cli",
+          "model": "haiku",
+          "priority": 1
+        }
+      ],
+      "max_output_tokens": 4000
+    }
+  }
+}
