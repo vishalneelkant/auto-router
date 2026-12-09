@@ -798,8 +798,7 @@
   function downloadShareCard() {
     if (!latestModel) return;
     const svg = buildShareCardSvg(latestModel);
-    const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-    const svgUrl = URL.createObjectURL(svgBlob);
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     const canvas = document.createElement("canvas");
     if (typeof canvas.getContext === "function" && typeof Image !== "undefined") {
       const image = new Image();
@@ -808,31 +807,23 @@
         canvas.height = 630;
         const ctx = canvas.getContext("2d");
         ctx.drawImage(image, 0, 0);
-        URL.revokeObjectURL(svgUrl);
-        if (typeof canvas.toBlob === "function") {
-          canvas.toBlob(pngBlob => {
-            if (!pngBlob) return;
-            const pngUrl = URL.createObjectURL(pngBlob);
-            triggerDownload(pngUrl, "auto-router-savings-card.png");
-            setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
-          }, "image/png");
-        } else {
-          triggerDownload(canvas.toDataURL("image/png"), "auto-router-savings-card.png");
-        }
+        triggerDownload(canvas.toDataURL("image/png"), "auto-router-savings-card.png");
         if (shareStatus) {
           shareStatus.dataset.state = "success";
           shareStatus.textContent = "Downloaded auto-router-savings-card.png.";
         }
       };
       image.onerror = () => {
-        triggerDownload(svgUrl, "auto-router-savings-card.svg");
-        setTimeout(() => URL.revokeObjectURL(svgUrl), 1000);
+        triggerDownload(svgDataUrl, "auto-router-savings-card.svg");
+        if (shareStatus) {
+          shareStatus.dataset.state = "success";
+          shareStatus.textContent = "Downloaded auto-router-savings-card.svg.";
+        }
       };
-      image.src = svgUrl;
+      image.src = svgDataUrl;
       return;
     }
-    triggerDownload(svgUrl, "auto-router-savings-card.svg");
-    setTimeout(() => URL.revokeObjectURL(svgUrl), 1000);
+    triggerDownload(svgDataUrl, "auto-router-savings-card.svg");
   }
 
   function renderDashboard(model, sourceWarnings = []) {
