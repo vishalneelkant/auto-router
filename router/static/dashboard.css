@@ -293,6 +293,23 @@ h2 { margin-bottom: 0; font-size: 17px; letter-spacing: -.02em; }
 #trend .chart-empty { fill: #9699a6; font-size: 12px; }
 
 .warning-panel { margin-top: 16px; border-color: #f1dfb8; background: #fffdf8; box-shadow: none; }
+.share-panel { margin-top: 16px; }
+.share-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.button-secondary { border: 1px solid var(--line); color: var(--ink); background: #fff; text-decoration: none; }
+.button-secondary:hover { border-color: #c9c3f3; background: #f8f7ff; }
+.button-primary { text-decoration: none; }
+.share-preview {
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8f8fc;
+  color: #2d3144;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
 .warning-heading { display: flex; align-items: center; gap: 11px; }
 .warning-heading .eyebrow { color: #ae7f30; }
 .warning-icon { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 50%; color: #966a1e; background: #fff0cf; font-weight: 800; }

@@ -531,9 +531,84 @@
     return `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })} ${unit}`;
   }
 
+  function escapeXml(value) {
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
+
+  function formatShareSnippet(model, siteUrl = "https://auto-router.duckdns.org") {
+    if (!model || !model.credits || model.credits.credits_saved === null || model.event_count <= 0) {
+      return "";
+    }
+    const percent = model.credits.savings_percent === null
+      ? null
+      : `${model.credits.savings_percent.toFixed(1)}%`;
+    const saved = formatCredits(model.credits.credits_saved);
+    const events = model.event_count.toLocaleString();
+    const headline = percent
+      ? `Saved ~${percent} (${saved} est.) across ${events} routed events with Auto Router.`
+      : `Saved ${saved} (est.) across ${events} routed events with Auto Router.`;
+    return (
+      `${headline} Keeping large reads off my primary AI coding model — 100% local, zero extra API keys.\n\n` +
+      `${siteUrl.replace(/\/+$/, "")}/savings-report`
+    );
+  }
+
+  function buildShareCardSvg(model, siteLabel = "auto-router.duckdns.org") {
+    const creditsSaved = model && model.credits ? formatCredits(model.credits.credits_saved) : "N/A";
+    const savingsRate = model && model.credits && model.credits.savings_percent !== null
+      ? `${model.credits.savings_percent.toFixed(1)}%`
+      : "N/A";
+    const events = model ? model.event_count.toLocaleString() : "0";
+    const cacheHits = model ? model.cache_hit_count.toLocaleString() : "0";
+    const directCredits = model && model.credits ? formatCredits(model.credits.direct_credits) : "N/A";
+    const routedCredits = model && model.credits ? formatCredits(model.credits.routed_credits) : "N/A";
+
+    return [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">',
+      "<defs>",
+      '<linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">',
+      '<stop offset="0%" stop-color="#11121b"/>',
+      '<stop offset="100%" stop-color="#1b1c2e"/>',
+      "</linearGradient>",
+      '<linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">',
+      '<stop offset="0%" stop-color="#9fa3fc"/>',
+      '<stop offset="100%" stop-color="#6052e5"/>',
+      "</linearGradient>",
+      "</defs>",
+      '<rect width="1200" height="630" rx="28" fill="url(#bg)"/>',
+      '<rect x="44" y="44" width="1112" height="542" rx="22" fill="#171826" stroke="#2c2f4a" stroke-width="2"/>',
+      '<rect x="76" y="78" width="44" height="44" rx="12" fill="url(#accent)"/>',
+      '<text x="98" y="109" fill="#ffffff" font-family="system-ui,-apple-system,sans-serif" font-size="24" font-weight="800" text-anchor="middle">A</text>',
+      '<text x="136" y="108" fill="#f3f4ff" font-family="system-ui,-apple-system,sans-serif" font-size="26" font-weight="700">Auto Router · Savings Report</text>',
+      '<rect x="920" y="80" width="204" height="38" rx="19" fill="#232645" stroke="#454a7e"/>',
+      '<text x="1022" y="104" fill="#b7bbff" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="700" text-anchor="middle">LOCAL TELEMETRY</text>',
+      '<text x="76" y="190" fill="#9ca2c5" font-family="system-ui,-apple-system,sans-serif" font-size="18" font-weight="600">ESTIMATED SAVINGS RATE</text>',
+      `<text x="76" y="290" fill="#9fa3fc" font-family="system-ui,-apple-system,sans-serif" font-size="96" font-weight="800">${escapeXml(savingsRate)}</text>`,
+      `<text x="76" y="340" fill="#e5e7f7" font-family="system-ui,-apple-system,sans-serif" font-size="26" font-weight="600">${escapeXml(creditsSaved)} saved vs. direct baseline</text>`,
+      '<rect x="76" y="390" width="320" height="122" rx="16" fill="#1e2034" stroke="#2c3050"/>',
+      '<text x="100" y="428" fill="#9ca2c5" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="600">DIRECT BASELINE</text>',
+      `<text x="100" y="476" fill="#f5f6ff" font-family="system-ui,-apple-system,sans-serif" font-size="30" font-weight="700">${escapeXml(directCredits)}</text>`,
+      '<rect x="424" y="390" width="320" height="122" rx="16" fill="#1e2034" stroke="#2c3050"/>',
+      '<text x="448" y="428" fill="#9ca2c5" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="600">ROUTED COST</text>',
+      `<text x="448" y="476" fill="#5ce1b8" font-family="system-ui,-apple-system,sans-serif" font-size="30" font-weight="700">${escapeXml(routedCredits)}</text>`,
+      '<rect x="772" y="390" width="352" height="122" rx="16" fill="#1e2034" stroke="#2c3050"/>',
+      '<text x="796" y="428" fill="#9ca2c5" font-family="system-ui,-apple-system,sans-serif" font-size="15" font-weight="600">EVENTS · CACHE HITS</text>',
+      `<text x="796" y="476" fill="#f5f6ff" font-family="system-ui,-apple-system,sans-serif" font-size="30" font-weight="700">${escapeXml(events)} · ${escapeXml(cacheHits)}</text>`,
+      `<text x="76" y="556" fill="#7f85a8" font-family="system-ui,-apple-system,sans-serif" font-size="16">Estimates from configured model rates · ${escapeXml(siteLabel)}</text>`,
+      "</svg>"
+    ].join("");
+  }
+
   const api = {
     buildDashboardModel,
+    buildShareCardSvg,
     formatCredits,
+    formatShareSnippet,
     mergeEvents,
     parseJsonLines,
     parseDashboardBootstrap,
@@ -551,8 +626,15 @@
   };
   const selectedFiles = { metrics: null, telemetry: null, pricing: null };
   let loadedFileNames = [];
+  let latestModel = null;
   const refreshButton = document.getElementById("refresh-button");
   const status = document.getElementById("refresh-status");
+  const sharePanel = document.getElementById("share-panel");
+  const sharePreview = document.getElementById("share-preview");
+  const shareXLink = document.getElementById("share-x-link");
+  const copyShareButton = document.getElementById("copy-share-button");
+  const downloadCardButton = document.getElementById("download-card-button");
+  const shareStatus = document.getElementById("share-status");
 
   function updateFile(role, file) {
     selectedFiles[role] = file || null;
@@ -685,7 +767,76 @@
       : "No files loaded.";
   }
 
+  function renderSharePanel(model) {
+    if (!sharePanel) return;
+    const origin = window.location && /^https?:/.test(window.location.origin)
+      ? window.location.origin
+      : "https://auto-router.duckdns.org";
+    const snippet = formatShareSnippet(model, origin);
+    const hasShareable = Boolean(snippet);
+    sharePanel.hidden = !hasShareable;
+    if (!hasShareable) return;
+    if (sharePreview) sharePreview.textContent = snippet;
+    if (shareXLink) {
+      shareXLink.setAttribute("href", `https://x.com/intent/tweet?text=${encodeURIComponent(snippet)}`);
+    }
+    if (shareStatus) {
+      shareStatus.dataset.state = "";
+      shareStatus.textContent = "No file paths, prompts, or secrets are included.";
+    }
+  }
+
+  function triggerDownload(url, filename) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  }
+
+  function downloadShareCard() {
+    if (!latestModel) return;
+    const svg = buildShareCardSvg(latestModel);
+    const svgBlob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
+    const svgUrl = URL.createObjectURL(svgBlob);
+    const canvas = document.createElement("canvas");
+    if (typeof canvas.getContext === "function" && typeof Image !== "undefined") {
+      const image = new Image();
+      image.onload = () => {
+        canvas.width = 1200;
+        canvas.height = 630;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(image, 0, 0);
+        URL.revokeObjectURL(svgUrl);
+        if (typeof canvas.toBlob === "function") {
+          canvas.toBlob(pngBlob => {
+            if (!pngBlob) return;
+            const pngUrl = URL.createObjectURL(pngBlob);
+            triggerDownload(pngUrl, "auto-router-savings-card.png");
+            setTimeout(() => URL.revokeObjectURL(pngUrl), 1000);
+          }, "image/png");
+        } else {
+          triggerDownload(canvas.toDataURL("image/png"), "auto-router-savings-card.png");
+        }
+        if (shareStatus) {
+          shareStatus.dataset.state = "success";
+          shareStatus.textContent = "Downloaded auto-router-savings-card.png.";
+        }
+      };
+      image.onerror = () => {
+        triggerDownload(svgUrl, "auto-router-savings-card.svg");
+        setTimeout(() => URL.revokeObjectURL(svgUrl), 1000);
+      };
+      image.src = svgUrl;
+      return;
+    }
+    triggerDownload(svgUrl, "auto-router-savings-card.svg");
+    setTimeout(() => URL.revokeObjectURL(svgUrl), 1000);
+  }
+
   function renderDashboard(model, sourceWarnings = []) {
+    latestModel = model;
     document.getElementById("savings").textContent = formatCredits(model.credits.credits_saved);
     document.getElementById("savings-rate").textContent = model.credits.savings_percent === null
       ? "N/A"
@@ -696,6 +847,7 @@
     renderComparison(model.credits);
     renderTrend(model.trend);
     renderWarnings([...model.warnings, ...sourceWarnings]);
+    renderSharePanel(model);
     renderSourceSummary();
   }
 
@@ -753,6 +905,28 @@
     }
   }
 
+  if (copyShareButton) {
+    copyShareButton.addEventListener("click", async () => {
+      if (!sharePreview || !sharePreview.textContent) return;
+      try {
+        if (navigator.clipboard) {
+          await navigator.clipboard.writeText(sharePreview.textContent);
+        }
+        if (shareStatus) {
+          shareStatus.dataset.state = "success";
+          shareStatus.textContent = "Share summary copied to clipboard.";
+        }
+      } catch {
+        if (shareStatus) {
+          shareStatus.dataset.state = "error";
+          shareStatus.textContent = "Copy failed — select the text above manually.";
+        }
+      }
+    });
+  }
+  if (downloadCardButton) {
+    downloadCardButton.addEventListener("click", downloadShareCard);
+  }
   refreshButton.addEventListener("click", refreshDashboard);
   loadInitialDashboard();
 })();

@@ -3,7 +3,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {
   buildDashboardModel,
+  buildShareCardSvg,
   formatCredits,
+  formatShareSnippet,
   mergeEvents,
   parseJsonLines,
   parseDashboardBootstrap,
@@ -270,6 +272,29 @@ function testDashboardBootstrapRejectsMalformedData() {
   })), /source names/);
 }
 
+function testShareSnippetAndCardSvgFormatSavingsSafely() {
+  const result = buildDashboardModel({
+    metricsText: `${JSON.stringify(event({ request_id: "one" }))}\n`,
+    telemetryText: null,
+    pricingText: pricingYaml
+  });
+  const snippet = formatShareSnippet(result, "https://auto-router.duckdns.org/");
+  assert.match(snippet, /Saved ~64\.7% \(0\.485 credits est\.\) across 1 routed events/);
+  assert.match(snippet, /https:\/\/auto-router\.duckdns\.org\/savings-report/);
+
+  const svg = buildShareCardSvg(result, "auto-router.duckdns.org");
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(svg, /64\.7%/);
+  assert.match(svg, /0\.485 credits/);
+
+  const empty = buildDashboardModel({
+    metricsText: `${JSON.stringify(event())}\n`,
+    telemetryText: null,
+    pricingText: null
+  });
+  assert.equal(formatShareSnippet(empty), "");
+}
+
 testPricingParserPreservesConfiguredBaselineAndRates();
 testJsonlParserCountsMalformedLines();
 testMetricsAndTelemetryMergeByRequestId();
@@ -281,4 +306,5 @@ testUnpricedModelIsExcludedAndNamedInWarning();
 testUnsupportedPricingYamlFailsClearly();
 testDashboardBootstrapLoadsLocalHistory();
 testDashboardBootstrapRejectsMalformedData();
-console.log("Dashboard JavaScript tests passed (11).");
+testShareSnippetAndCardSvgFormatSavingsSafely();
+console.log("Dashboard JavaScript tests passed (12).");

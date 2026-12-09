@@ -91,6 +91,22 @@ const periodEnd = formatDate(new Date(stats.periodEnd));
       </section>
     </div>
 
+    <section id="share-panel" class="card panel share-panel" aria-labelledby="share-title" hidden>
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">Share</p>
+          <h2 id="share-title" class="h3">Share your savings card</h2>
+        </div>
+        <div class="share-actions">
+          <button id="copy-share-button" class="btn btn-ghost btn-sm" type="button">Copy post text</button>
+          <button id="download-card-button" class="btn btn-ghost btn-sm" type="button">Download PNG card</button>
+          <a id="share-x-link" class="btn btn-primary btn-sm" href="https://x.com/intent/tweet" target="_blank" rel="noopener noreferrer">Post on X</a>
+        </div>
+      </div>
+      <pre id="share-preview" class="share-preview"></pre>
+      <p id="share-status" class="status" role="status" aria-live="polite">No file paths, prompts, or secrets are included.</p>
+    </section>
+
     <section id="warnings-panel" class="card warnings" aria-labelledby="warnings-title" hidden>
       <p class="eyebrow">Review needed</p>
       <h2 id="warnings-title" class="h3">Data quality and availability</h2>
@@ -274,6 +290,27 @@ const periodEnd = formatDate(new Date(stats.periodEnd));
   }
   .warnings {
     border-color: var(--warning);
+  }
+  .share-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+  .btn-sm {
+    padding: 0.55rem 0.95rem;
+    font-size: 0.9rem;
+  }
+  .share-preview {
+    margin: 1rem 0 0;
+    padding: 1rem 1.1rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--bg-sunken);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.95rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
   }
   .warnings ul {
     margin: 0.75rem 0 0;

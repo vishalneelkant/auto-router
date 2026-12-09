@@ -126,6 +126,22 @@
         </section>
       </div>
 
+      <section id="share-panel" class="panel share-panel" aria-labelledby="share-title" hidden>
+        <div class="panel-heading compact-heading">
+          <div>
+            <p class="eyebrow">SHARE</p>
+            <h2 id="share-title">Share your savings card</h2>
+          </div>
+          <div class="share-actions">
+            <button id="copy-share-button" class="button button-secondary" type="button">Copy post text</button>
+            <button id="download-card-button" class="button button-secondary" type="button">Download PNG card</button>
+            <a id="share-x-link" class="button button-primary" href="https://x.com/intent/tweet" target="_blank" rel="noopener noreferrer">Post on X</a>
+          </div>
+        </div>
+        <pre id="share-preview" class="share-preview"></pre>
+        <p id="share-status" class="status-line" role="status" aria-live="polite">No file paths, prompts, or secrets are included.</p>
+      </section>
+
       <section id="warnings-panel" class="panel warning-panel" aria-labelledby="warnings-title" hidden>
         <div class="warning-heading">
           <span class="warning-icon" aria-hidden="true">!</span>
