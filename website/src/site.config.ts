@@ -16,7 +16,7 @@ export const SITE = {
   social: {
     github: "https://github.com/vishalneelkant/auto-router",
     linkedin: "",
-    x: ""
+    x: "https://x.com/vishalneelkant"
   },
   install: {
     mac: {
