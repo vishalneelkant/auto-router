@@ -3,7 +3,7 @@ import { defineConfig } from "astro/config";
 import sitemap from "@astrojs/sitemap";
 
 export default defineConfig({
-  site: "https://auto-router.in",
+  site: "https://auto-router.duckdns.org",
   output: "static",
   trailingSlash: "never",
   // Keep HTML-aware whitespace handling so inline elements keep their spaces.

@@ -1,8 +1,8 @@
 /** Single source of truth for site-wide constants. */
 export const SITE = {
   name: "Auto Router",
-  domain: "auto-router.in",
-  url: "https://auto-router.in",
+  domain: "auto-router.duckdns.org",
+  url: "https://auto-router.duckdns.org",
   tagline: "Route the bulk. Keep the judgment.",
   // Also the default meta description: keep it at 50–160 characters.
   description:

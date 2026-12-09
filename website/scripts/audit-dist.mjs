@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SITE = "https://auto-router.in";
+const SITE = "https://auto-router.duckdns.org";
 const DATA_SCRIPT_TYPES = new Set(["application/json", "application/ld+json"]);
 
 function htmlFiles(dir) {
