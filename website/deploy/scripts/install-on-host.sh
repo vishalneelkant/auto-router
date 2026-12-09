@@ -99,11 +99,16 @@ RATE_LIMIT_WINDOW_SECONDS=600
 ENV
 umask 022
 
-echo "==> Installing log rotation and the certificate renewal timer"
+echo "==> Installing log rotation, boot service, and the certificate renewal timer"
 install -m 0644 "$LIVE/deploy/logrotate/auto-router-site" /etc/logrotate.d/auto-router-site
-install -m 0644 "$LIVE/deploy/systemd/auto-router-renew.service" "$LIVE/deploy/systemd/auto-router-renew.timer" /etc/systemd/system/
+install -m 0644 \
+  "$LIVE/deploy/systemd/auto-router-site.service" \
+  "$LIVE/deploy/systemd/auto-router-renew.service" \
+  "$LIVE/deploy/systemd/auto-router-renew.timer" \
+  /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now auto-router-renew.timer
+systemctl enable auto-router-site.service
 
 echo "==> Building and starting the stack"
 cd "$LIVE/deploy"

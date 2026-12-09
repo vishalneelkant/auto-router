@@ -63,11 +63,16 @@ DEPLOY_REF=${repo_ref}
 ENV
 umask 022
 
-echo "==> Installing log rotation and the certificate renewal timer"
+echo "==> Installing log rotation, boot service, and the certificate renewal timer"
 install -m 0644 $DEPLOY_DIR/logrotate/auto-router-site /etc/logrotate.d/auto-router-site
-install -m 0644 $DEPLOY_DIR/systemd/auto-router-renew.service $DEPLOY_DIR/systemd/auto-router-renew.timer /etc/systemd/system/
+install -m 0644 \
+  $DEPLOY_DIR/systemd/auto-router-site.service \
+  $DEPLOY_DIR/systemd/auto-router-renew.service \
+  $DEPLOY_DIR/systemd/auto-router-renew.timer \
+  /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now auto-router-renew.timer
+systemctl enable auto-router-site.service
 
 echo "==> Building and starting the site (temporary self-signed certificate until init-letsencrypt.sh runs)"
 cd $DEPLOY_DIR

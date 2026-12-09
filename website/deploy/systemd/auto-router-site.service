@@ -1,0 +1,14 @@
+[Unit]
+Description=Auto Router website Docker Compose stack
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/auto-router/website/deploy
+ExecStart=/bin/bash /opt/auto-router/website/deploy/scripts/start-on-boot.sh
+
+[Install]
+WantedBy=multi-user.target

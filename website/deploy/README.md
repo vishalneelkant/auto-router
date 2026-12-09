@@ -27,7 +27,8 @@ There is no SSH: the security group only opens 80 and 443, and you reach the box
 | `scripts/renew-certificates.sh` | Renew and reload; run twice daily by `systemd/auto-router-renew.timer` |
 | `scripts/update.sh` | Pull the deployed branch and rebuild |
 | `scripts/deploy-to-instance.sh` | Ship this working copy to an existing instance over SSM (no Terraform, git or SSH needed) |
-| `scripts/install-on-host.sh` | Run on the instance by `deploy-to-instance.sh`: installs Docker, swaps in the release, writes `.env`, starts the stack |
+| `scripts/install-on-host.sh` | Run on the instance by `deploy-to-instance.sh`: installs Docker, swaps in the release, writes `.env`, enables boot/renewal units, starts the stack |
+| `scripts/start-on-boot.sh` | Run at boot by `systemd/auto-router-site.service`: refreshes ephemeral IP in `.env` via IMDSv2 (if needed) and starts Compose |
 | `logrotate/auto-router-site` | Rotates the nginx access and error logs daily and deletes them after 30 days |
 | `.env.example` | Runtime settings; the real `deploy/.env` is never committed |
 
