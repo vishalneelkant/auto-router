@@ -43,14 +43,6 @@ class ConfigParityAndFallbackTests(unittest.TestCase):
 
 
 class InstallerTests(unittest.TestCase):
-    def test_website_public_installers_match_scripts(self):
-        for name in ("install.sh", "install.ps1"):
-            with self.subTest(script=name):
-                self.assertEqual(
-                    (ROOT / "scripts" / name).read_bytes(),
-                    (ROOT / "website" / "public" / name).read_bytes(),
-                )
-
     def test_antigravity_install_into_temp_home_and_cli_dispatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             fake_home = Path(tmp)
@@ -84,3 +76,30 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(plugin_meta["name"], "auto-router")
             mcp_meta = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
             self.assertIn("auto-router-code-review-graph", mcp_meta["mcpServers"])
+
+    def test_resolve_source_root_materializes_from_share_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_home = root / "home"
+            fake_prefix = root / "prefix"
+            share = fake_prefix / "share" / "auto-router"
+            (share / "scripts").mkdir(parents=True)
+            (share / "plugin.json").write_text('{"name":"auto-router","version":"0.3.4"}', encoding="utf-8")
+            (share / "scripts" / "antigravity_hook.py").write_text("# hook", encoding="utf-8")
+
+            fake_pkg_root = root / "site_packages"
+            for folder in ("router", "workers", "config"):
+                (fake_pkg_root / folder).mkdir(parents=True)
+            fake_installer_file = fake_pkg_root / "router" / "installer.py"
+            fake_installer_file.write_text("# stub", encoding="utf-8")
+
+            with (
+                mock.patch.object(installer, "__file__", str(fake_installer_file)),
+                mock.patch.object(installer.sys, "prefix", str(fake_prefix)),
+            ):
+                resolved = installer.resolve_source_root(None, fake_home)
+
+            self.assertEqual(resolved, fake_home / ".auto-router" / "app")
+            self.assertTrue((resolved / "plugin.json").is_file())
+            self.assertTrue((resolved / "scripts" / "antigravity_hook.py").is_file())
+            self.assertTrue((resolved / "router").is_dir())

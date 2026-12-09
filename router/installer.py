@@ -1,4 +1,4 @@
-"""One-step cross-host installer for Auto Router."""
+"""Cross-host installer for Auto Router."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def _copy_tree_filtered(src: Path, dst: Path) -> None:
     )
 
 
-def _rewrite_antigravity_agents(src_agents: Path, dst_agents: Path) -> None:
+def _write_antigravity_agents(dst_agents: Path) -> None:
     dst_agents.mkdir(parents=True, exist_ok=True)
     agent_specs = (
         (
@@ -95,7 +95,6 @@ def _rewrite_antigravity_agents(src_agents: Path, dst_agents: Path) -> None:
             ),
         ),
     )
-    del src_agents
     for filename, name, description, tools, body in agent_specs:
         content = (
             "---\n"
@@ -135,6 +134,90 @@ def _install_antigravity_skills(src_skills: Path, dst_skills: Path, plugin_dir: 
                 f'"{plugin_dir / "scripts" / "bulk_write.sh"}"',
             )
         (target_dir / "SKILL.md").write_text(text, encoding="utf-8")
+
+
+def resolve_persistent_python() -> str:
+    """Return a Python 3.10+ path that survives ephemeral uvx/pipx environments."""
+    exe = Path(sys.executable)
+    exe_str = str(exe)
+    is_ephemeral = any(
+        marker in exe_str for marker in ("/.cache/uv/", "\\uv\\cache\\", "/pipx/.cache/", "/tmp/")
+    )
+    if not is_ephemeral:
+        return exe_str
+
+    base_bin = Path(sys.base_prefix) / ("Scripts" if os.name == "nt" else "bin")
+    candidates = [
+        base_bin / ("python.exe" if os.name == "nt" else "python3"),
+        base_bin / ("python3.exe" if os.name == "nt" else "python"),
+        *(Path(p) for p in (shutil.which("python3"), shutil.which("python")) if p),
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+    return exe_str
+
+
+def _is_complete_source_dir(path: Path) -> bool:
+    return (
+        (path / "plugin.json").is_file()
+        and (path / "router").is_dir()
+        and (path / "workers").is_dir()
+        and (path / "config").is_dir()
+        and (path / "scripts").is_dir()
+    )
+
+
+def _find_share_bundle() -> Path | None:
+    candidates = [
+        Path(sys.prefix) / "share" / "auto-router",
+        Path(__file__).resolve().parents[1] / "share" / "auto-router",
+    ]
+    for candidate in candidates:
+        if (candidate / "plugin.json").is_file() and (candidate / "scripts").is_dir():
+            return candidate
+    return None
+
+
+def resolve_source_root(
+    explicit_source: str | None,
+    home: Path,
+    *,
+    dry_run: bool = False,
+) -> Path:
+    """Locate a persistent source root with full plugin assets, materializing from wheel if needed."""
+    if explicit_source:
+        candidate = Path(explicit_source).expanduser().resolve()
+        if _is_complete_source_dir(candidate):
+            return candidate
+        raise FileNotFoundError(f"Auto Router source directory is incomplete: {candidate}")
+
+    pkg_root = Path(__file__).resolve().parents[1]
+    if _is_complete_source_dir(pkg_root):
+        return pkg_root
+
+    share_bundle = _find_share_bundle()
+    if share_bundle is None:
+        raise FileNotFoundError(
+            "Unable to locate Auto Router plugin assets. Pass --source-dir pointing to a repository checkout."
+        )
+
+    app_dir = home / ".auto-router" / "app"
+    if dry_run:
+        return app_dir
+
+    app_dir.mkdir(parents=True, exist_ok=True)
+    for item in share_bundle.iterdir():
+        target = app_dir / item.name
+        if item.is_dir():
+            _copy_tree_filtered(item, target)
+        else:
+            shutil.copy2(item, target)
+    for pkg_dir in ("router", "workers", "config"):
+        src_pkg = pkg_root / pkg_dir
+        if src_pkg.is_dir():
+            _copy_tree_filtered(src_pkg, app_dir / pkg_dir)
+    return app_dir
 
 
 def install_antigravity(
@@ -213,7 +296,7 @@ def install_antigravity(
         encoding="utf-8",
     )
 
-    _rewrite_antigravity_agents(source_root / "agents", plugin_dir / "agents")
+    _write_antigravity_agents(plugin_dir / "agents")
     _install_antigravity_skills(source_root / "skills", plugin_dir / "skills", plugin_dir)
     return {"host": "antigravity", "status": "installed", "detail": str(plugin_dir)}
 
@@ -335,13 +418,9 @@ def run_install(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON output.")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
-    source_root = (
-        Path(args.source_dir).expanduser().resolve()
-        if args.source_dir
-        else Path(__file__).resolve().parents[1]
-    )
     home = Path(args.home).expanduser().resolve() if args.home else Path.home()
-    python_exe = sys.executable
+    source_root = resolve_source_root(args.source_dir, home, dry_run=args.dry_run)
+    python_exe = resolve_persistent_python()
 
     shim = install_cli_shim(source_root, home, python_exe=python_exe, dry_run=args.dry_run)
 
@@ -357,7 +436,7 @@ def run_install(argv: Sequence[str] | None = None) -> int:
     ]
 
     if args.json:
-        print(json.dumps({"cli_shim": str(shim), "hosts": results}, indent=2))
+        print(json.dumps({"cli_shim": str(shim), "source_root": str(source_root), "hosts": results}, indent=2))
     else:
         print(f"Auto Router source: {source_root}")
         print(f"CLI command:        {shim}")

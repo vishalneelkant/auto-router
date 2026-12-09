@@ -4,10 +4,15 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-router"
-version = "0.3.3"
+version = "0.3.4"
 description = "Context-aware routing and savings reporting for authenticated CLI workflows"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = []
+
+[project.urls]
+Homepage = "https://auto-router.in"
+Repository = "https://github.com/vishalneelkant/auto-router"
 
 [project.optional-dependencies]
 yaml = ["PyYAML>=6.0"]
@@ -24,3 +29,34 @@ namespaces = true
 config = ["*.yaml", "*.json"]
 workers = ["*.yaml", "*.json"]
 router = ["static/*.html", "static/*.css", "static/*.js"]
+
+[tool.setuptools.data-files]
+"share/auto-router" = ["plugin.json", "marketplace.json", "mcp.json", ".mcp.json"]
+"share/auto-router/.claude-plugin" = [".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"]
+"share/auto-router/hooks" = ["hooks/hooks.json", "hooks/codex-hooks.json"]
+"share/auto-router/agents" = ["agents/quick-reader.md", "agents/standard-worker.md", "agents/deep-investigator.md"]
+"share/auto-router/skills/bulk-reader" = ["skills/bulk-reader/SKILL.md"]
+"share/auto-router/skills/bulk-writer" = ["skills/bulk-writer/SKILL.md"]
+"share/auto-router/skills/router-gain" = ["skills/router-gain/SKILL.md"]
+"share/auto-router/skills/codex-onboarding" = ["skills/codex-onboarding/SKILL.md"]
+"share/auto-router/scripts" = [
+  "scripts/antigravity_hook.py",
+  "scripts/bulk_read.ps1",
+  "scripts/bulk_read.sh",
+  "scripts/bulk_write.ps1",
+  "scripts/bulk_write.sh",
+  "scripts/check_file_size.py",
+  "scripts/check_file_size_claude.py",
+  "scripts/migrate_state.py",
+  "scripts/report.ps1",
+  "scripts/report.sh",
+  "scripts/router_gain.py",
+  "scripts/run_graph_server.py",
+  "scripts/selection_hook.py"
+]
+"share/auto-router/com.github.copilot/agents" = [
+  "com.github.copilot/agents/auto-router-quick-reader.agent.md",
+  "com.github.copilot/agents/auto-router-standard-worker.agent.md",
+  "com.github.copilot/agents/auto-router-deep-investigator.agent.md"
+]
+"share/auto-router/com.github.copilot/hooks" = ["com.github.copilot/hooks/hooks.json"]

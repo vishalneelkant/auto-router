@@ -107,18 +107,28 @@ repository graph database; build/update that graph separately before querying.
 
 ## Install
 
-### One-step installer (all detected hosts)
+### Recommended (Homebrew on macOS, `uvx` / `pip` on Windows & Linux)
 
-Install Auto Router (`~/.auto-router/app`), add the `auto-router` CLI shim, and configure detected hosts (**Antigravity**, **Codex**, **GitHub Copilot CLI**, and **Claude Code**) with no `pip install pyyaml` step required:
+No `pip install pyyaml` or shell-script downloads are required.
+
+**macOS (Homebrew)**:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.sh | bash
+brew install vishalneelkant/tap/auto-router
+auto-router install
 ```
 
-Windows PowerShell:
+**Windows / Linux / macOS (`uvx` or `pip`)**:
 
-```powershell
-irm https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.ps1 | iex
+```bash
+uvx --from git+https://github.com/vishalneelkant/auto-router.git auto-router install
+```
+
+Or with standard `pip`:
+
+```bash
+pip install --user git+https://github.com/vishalneelkant/auto-router.git
+auto-router install
 ```
 
 ### Codex desktop and CLI

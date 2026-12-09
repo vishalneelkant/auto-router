@@ -19,11 +19,22 @@ export const SITE = {
     x: ""
   },
   install: {
-    oneStep: {
-      unix: "curl -fsSL https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.sh | bash",
-      windows: "irm https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.ps1 | iex"
+    mac: {
+      homebrew: [
+        "brew install vishalneelkant/tap/auto-router",
+        "auto-router install"
+      ],
+      uvx: "uvx --from git+https://github.com/vishalneelkant/auto-router.git auto-router install",
+      antigravity: "brew install vishalneelkant/tap/auto-router && auto-router install --host antigravity"
     },
-    antigravity: "curl -fsSL https://raw.githubusercontent.com/vishalneelkant/auto-router/main/scripts/install.sh | bash -s -- --host antigravity",
+    windows: {
+      uvx: "uvx --from git+https://github.com/vishalneelkant/auto-router.git auto-router install",
+      pip: [
+        "pip install --user git+https://github.com/vishalneelkant/auto-router.git",
+        "auto-router install"
+      ],
+      antigravity: "uvx --from git+https://github.com/vishalneelkant/auto-router.git auto-router install --host antigravity"
+    },
     codex: [
       "git clone https://github.com/vishalneelkant/auto-router.git",
       "cd auto-router",
