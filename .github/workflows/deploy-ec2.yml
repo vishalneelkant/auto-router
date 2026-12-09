@@ -1,0 +1,62 @@
+name: Deploy to EC2
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "website/**"
+      - ".github/workflows/deploy-ec2.yml"
+      - "!website/README.md"
+      - "!website/deploy/README.md"
+      - "!website/e2e/**"
+      - "!website/deploy/terraform/**"
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Optional hostname or IP (leave blank to use the instance's current public IP)"
+        required: false
+        default: ""
+        type: string
+      contact_from:
+        description: "SES verified sender email"
+        required: false
+        default: ""
+        type: string
+      contact_to:
+        description: "SES recipient inbox email"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-ec2
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy website to EC2 (i-0d5b4554cc4589fd0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN || 'arn:aws:iam::762591947223:role/AutoRouterGitHubDeployRole' }}
+          aws-region: ap-southeast-2
+
+      - name: Deploy website over SSM
+        env:
+          INSTANCE_ID: i-0d5b4554cc4589fd0
+          AWS_REGION: ap-southeast-2
+          EXPECTED_ACCOUNT: "762591947223"
+          DOMAIN: ${{ inputs.domain || vars.SITE_DOMAIN || '' }}
+          CONTACT_FROM: ${{ inputs.contact_from || vars.CONTACT_FROM || 'vishalneelkant99@gmail.com' }}
+          CONTACT_TO: ${{ inputs.contact_to || vars.CONTACT_TO || 'vishalneelkant99@gmail.com' }}
+        run: bash website/deploy/scripts/deploy-to-instance.sh
