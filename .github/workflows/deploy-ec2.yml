@@ -45,13 +45,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure AWS credentials via GitHub OIDC
-        uses: aws-actions/configure-aws-credentials@v4
+      - name: Configure AWS credentials via GitHub OIDC (regional STS)
         env:
-          AWS_STS_REGIONAL_ENDPOINTS: regional
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN || 'arn:aws:iam::762591947223:role/AutoRouterGitHubDeployRole' }}
-          aws-region: ap-southeast-2
+          ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN || 'arn:aws:iam::762591947223:role/AutoRouterGitHubDeployRole' }}
+        run: |
+          TOKEN_JSON=$(curl -fsSL -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
+          OIDC_JWT=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "$TOKEN_JSON")
+          CREDS_JSON=$(aws sts assume-role-with-web-identity \
+            --region ap-southeast-2 \
+            --endpoint-url https://sts.ap-southeast-2.amazonaws.com \
+            --role-arn "$ROLE_ARN" \
+            --role-session-name "gh-deploy-${GITHUB_RUN_ID}" \
+            --web-identity-token "$OIDC_JWT" \
+            --output json)
+          python3 - <<'PY' "$CREDS_JSON" >> "$GITHUB_ENV"
+          import json, sys
+          c = json.loads(sys.argv[1])["Credentials"]
+          print(f"::add-mask::{c['AccessKeyId']}")
+          print(f"::add-mask::{c['SecretAccessKey']}")
+          print(f"::add-mask::{c['SessionToken']}")
+          print(f"AWS_ACCESS_KEY_ID={c['AccessKeyId']}")
+          print(f"AWS_SECRET_ACCESS_KEY={c['SecretAccessKey']}")
+          print(f"AWS_SESSION_TOKEN={c['SessionToken']}")
+          PY
 
       - name: Deploy website over SSM
         env:
