@@ -76,6 +76,7 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual(plugin_meta["name"], "auto-router")
             mcp_meta = json.loads((plugin_dir / "mcp_config.json").read_text(encoding="utf-8"))
             self.assertIn("auto-router-code-review-graph", mcp_meta["mcpServers"])
+            self.assertIn("auto-router-writer", mcp_meta["mcpServers"])
 
     def test_resolve_source_root_materializes_from_share_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,7 +85,7 @@ class InstallerTests(unittest.TestCase):
             fake_prefix = root / "prefix"
             share = fake_prefix / "share" / "auto-router"
             (share / "scripts").mkdir(parents=True)
-            (share / "plugin.json").write_text('{"name":"auto-router","version":"0.3.4"}', encoding="utf-8")
+            (share / "plugin.json").write_text('{"name":"auto-router","version":"0.3.5"}', encoding="utf-8")
             (share / "scripts" / "antigravity_hook.py").write_text("# hook", encoding="utf-8")
 
             fake_pkg_root = root / "site_packages"

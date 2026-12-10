@@ -18,6 +18,8 @@ question=""
 worker_backend=""
 parent_model=""
 request_id=""
+stage_output=false
+allow_existing=false
 repository_cwd="$PWD"
 paths=()
 targets=()
@@ -61,6 +63,16 @@ while [[ $# -gt 0 ]]; do
                 echo "Error: --targets requires at least one path" >&2
                 exit 1
             fi
+            ;;
+
+        --stage)
+            stage_output=true
+            shift
+            ;;
+
+        --allow-existing)
+            allow_existing=true
+            shift
             ;;
 
         --parent-model|--cwd|--request-id)
@@ -134,6 +146,12 @@ if [[ -n "$parent_model" ]]; then
 fi
 if [[ -n "$request_id" ]]; then
     router_args+=(--request-id "$request_id")
+fi
+if [[ "$stage_output" == "true" ]]; then
+    router_args+=(--stage)
+fi
+if [[ "$allow_existing" == "true" ]]; then
+    router_args+=(--allow-existing)
 fi
 
 python3 "$ROUTER_CLI" execute "${router_args[@]}"

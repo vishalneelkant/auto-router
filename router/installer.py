@@ -232,7 +232,7 @@ def install_antigravity(
         return {"host": "antigravity", "status": "would_install", "detail": str(plugin_dir)}
 
     manifest = json.loads((source_root / "plugin.json").read_text(encoding="utf-8"))
-    version = str(manifest.get("version", "0.3.4"))
+    version = str(manifest.get("version", "0.3.5"))
 
     plugin_dir.mkdir(parents=True, exist_ok=True)
     for folder in ("router", "workers", "config", "scripts"):
@@ -259,7 +259,12 @@ def install_antigravity(
                 "command": python_exe,
                 "args": [str(plugin_dir / "scripts" / "run_graph_server.py")],
                 "env": {"PATH": path_sep.join(part for part in extra_bins if part)},
-            }
+            },
+            "auto-router-writer": {
+                "command": python_exe,
+                "args": [str(plugin_dir / "scripts" / "run_writer_server.py")],
+                "env": {"PATH": path_sep.join(part for part in extra_bins if part)},
+            },
         }
     }
     (plugin_dir / "mcp_config.json").write_text(

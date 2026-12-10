@@ -43,7 +43,7 @@ class McpManifestTests(unittest.TestCase):
             config["$schema"],
             "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
         )
-        self.assertEqual(set(config["mcpServers"]), {"code-review-graph"})
+        self.assertEqual(set(config["mcpServers"]), {"code-review-graph", "auto-router-writer"})
         self.assertEqual(
             config["mcpServers"]["code-review-graph"],
             {
@@ -63,7 +63,7 @@ class McpManifestTests(unittest.TestCase):
         )
         self.assertEqual(manifest["version"], portable_manifest["version"])
         config = json.loads((ROOT / ".mcp.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(config["mcpServers"]), {"code-review-graph"})
+        self.assertEqual(set(config["mcpServers"]), {"code-review-graph", "auto-router-writer"})
         self.assertEqual(
             config["mcpServers"]["code-review-graph"]["command"], "python3"
         )

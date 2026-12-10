@@ -54,11 +54,11 @@ def validate_candidate_targets(
         if (
             not resolved.is_relative_to(root)
             or any(part.casefold() in {".git", ".hg", ".svn"} for part in parts)
-            or is_sensitive_path(path)
-            or is_sensitive_path(resolved)
+            or is_sensitive_path(Path(portable))
+            or is_sensitive_path(resolved.relative_to(root))
             or any(
                 part.casefold() in {".git", ".hg", ".svn"}
-                for part in resolved.parts
+                for part in resolved.relative_to(root).parts
             )
             or path.is_dir()
         ):

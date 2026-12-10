@@ -4,14 +4,17 @@ requires-python = ">=3.10"
 
 [[package]]
 name = "auto-router"
-version = "0.3.3"
+version = "0.3.5"
 source = { editable = "." }
-dependencies = [
+
+[package.optional-dependencies]
+yaml = [
     { name = "pyyaml" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyyaml", specifier = ">=6.0" }]
+requires-dist = [{ name = "pyyaml", marker = "extra == 'yaml'", specifier = ">=6.0" }]
+provides-extras = ["yaml"]
 
 [[package]]
 name = "pyyaml"

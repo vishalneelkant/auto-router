@@ -9,6 +9,14 @@ review, application, and verification.
 
 ## Release highlights
 
+**Release 0.3.5** adds the staged `bulk-writer` apply flow (`auto-router stage`,
+`auto-router preview`, `auto-router apply --approve`, `--stage` on
+`execute`/`bulk_write`) and a zero-dependency local `auto-router-writer` stdio
+MCP server (`scripts/run_writer_server.py`). Generated candidates are staged
+outside the repository with unified diff previews, session-bound review
+challenges, no-clobber (`O_CREAT | O_EXCL`) atomic publication, and lifecycle
+metrics in `auto-router report`.
+
 **Release 0.3.3** provides a browser-only savings dashboard. `auto-router --gains`
 opens it preloaded from local metrics and telemetry history with the configured
 model pricing, without a local server or frontend packages. Copilot credits convert
@@ -64,11 +72,9 @@ behaviors and the source before enabling the plugin. A Chat-only package without
 hooks or the local MCP server would have fewer automatic capabilities, but would
 not provide Auto Router's read-routing or graph features.
 
-The configured MCP integration exposes the graph server, not writer tools.
-There is no released writer artifact store, approval/receipt core, Desktop
-extension, or artifact-by-reference application API. See the
+The packaged plugin exposes `code-review-graph` plus an experimental local stdio `auto-router-writer` MCP server (`scripts/run_writer_server.py`) and CLI staging workflow (`auto-router stage`, `auto-router preview <artifact_id>`, `auto-router apply <artifact_id> --approve`, `auto-router status`, or `--stage` on `execute` / `bulk_write`). Staged artifacts live outside the repository under `~/.cache/auto-router/staging` with no-clobber publication by default. There is still no Claude Desktop `.mcpb` extension or live Desktop/VS Code GUI certification; see the
 [proposed Desktop/VS Code staged-writer architecture](docs/architecture/desktop-vscode-staged-writer.md)
-for future work, not available commands.
+for the acceptance gates.
 
 ## Requirements
 

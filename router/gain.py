@@ -207,9 +207,10 @@ def _writer_lifecycle_snapshot(event: dict[str, Any]) -> dict[str, Any]:
     return {
         key: event[key]
         for key in (
-            "request_id", "event_type", "profile", "route", "operation",
+            "request_id", "operation_id", "artifact_id", "receipt_id",
+            "event_type", "profile", "route", "operation",
             "route_status", "worker_backend", "success", "cache_hit", "validation_failed",
-            "fallback_used",
+            "fallback_used", "source",
         )
         if key in event
     }
@@ -284,6 +285,24 @@ def _writer_usage(events: list[dict[str, Any]]) -> dict[str, Any]:
             if event_type == "route_attempt":
                 states.add("attempted")
                 continue
+            if event_type == "writer_staged":
+                states.add("staged")
+                continue
+            if event_type == "writer_previewed":
+                states.add("previewed")
+                continue
+            if event_type == "writer_approved":
+                states.add("approved")
+                continue
+            if event_type == "writer_applied":
+                states.add("applied")
+                continue
+            if event_type == "writer_rejected":
+                states.add("rejected")
+                continue
+            if event_type == "writer_prepared":
+                states.add("prepared")
+                continue
             legacy_metrics = (
                 not event_type and normalize_token_record(event) is not None
             )
@@ -317,10 +336,21 @@ def _writer_usage(events: list[dict[str, Any]]) -> dict[str, Any]:
         "cached_count": sum("cached" in states for states in requests.values()),
         "fallback_count": sum("fallback" in states for states in requests.values()),
         "validation_failure_count": sum("validation_failed" in states for states in requests.values()),
+        "staged_count": sum("staged" in states for states in requests.values()),
+        "previewed_count": sum("previewed" in states for states in requests.values()),
+        "approved_count": sum("approved" in states for states in requests.values()),
+        "applied_count": sum("applied" in states for states in requests.values()),
+        "rejected_count": sum("rejected" in states for states in requests.values()),
     }
-    if counts["successful_generated_count"]:
+    if counts["applied_count"]:
+        status = "applied"
+        reason = "staged writer artifacts reviewed, approved, and applied to workspace"
+    elif counts["successful_generated_count"]:
         status = "successful_generated"
         reason = "validated candidate generation observed; parent review/application not implied"
+    elif counts["staged_count"]:
+        status = "staged_pending_review"
+        reason = "writer candidates staged off-checkout; awaiting preview and approval"
     elif counts["cached_count"]:
         status = "cached"
         reason = "cached candidates reused; no new generation implied"

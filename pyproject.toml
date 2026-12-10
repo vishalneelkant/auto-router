@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-router"
-version = "0.3.4"
+version = "0.3.5"
 description = "Context-aware routing and savings reporting for authenticated CLI workflows"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -52,6 +52,7 @@ router = ["static/*.html", "static/*.css", "static/*.js"]
   "scripts/report.sh",
   "scripts/router_gain.py",
   "scripts/run_graph_server.py",
+  "scripts/run_writer_server.py",
   "scripts/selection_hook.py"
 ]
 "share/auto-router/com.github.copilot/agents" = [

@@ -106,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("report", add_help=False)
     subparsers.add_parser("install", add_help=False)
+    for writer_cmd in ("stage", "preview", "apply", "reject", "status"):
+        subparsers.add_parser(writer_cmd, add_help=False)
 
     return parser
 
@@ -132,6 +134,8 @@ def _add_request_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--worker-backend")
     parser.add_argument("--parent-model")
     parser.add_argument("--parent-model-source")
+    parser.add_argument("--stage", action="store_true")
+    parser.add_argument("--allow-existing", action="store_true")
 
 
 def load_request_payload(
@@ -2287,6 +2291,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if effective_argv and effective_argv[0] == "install":
         from .installer import run_install
         return run_install(effective_argv[1:])
+    if effective_argv and effective_argv[0] in {"stage", "preview", "apply", "reject", "status"}:
+        from .writer_service import run_writer_command
+        return run_writer_command(effective_argv[0], effective_argv[1:])
     parser = build_parser()
     try:
         namespace = parser.parse_args(effective_argv)
@@ -2306,6 +2313,22 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
 
         result = dispatcher.execute(request)
+        if getattr(namespace, "stage", False) and isinstance(result, WorkerResult) and result.capability == "bulk-writer":
+            from .writer_service import WriterService
+
+            service = WriterService(telemetry_destination=dispatcher._telemetry_destination)
+            staged = service.stage_worker_result(
+                result=result,
+                request=request,
+                allow_existing=bool(getattr(namespace, "allow_existing", False)),
+            )
+            payload_out = result.to_dict()
+            payload_data = dict(payload_out.get("payload") or {})
+            payload_data.pop("worker_output", None)
+            payload_data["staged"] = staged
+            payload_out["payload"] = payload_data
+            print(_safe_json_dumps(payload_out))
+            return 0
         print(_safe_json_dumps(result.to_dict()))
         return 0
     except (DispatchInputError, ContractError, PolicyRoutingError, DispatchConfigurationError) as exc:

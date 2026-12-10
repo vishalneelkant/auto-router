@@ -62,4 +62,15 @@ A worker result is candidate-only: schema validation does not prove correctness.
 
 After generation, the parent inspects every artifact, checks conventions and behavior, applies only reviewed changes, then runs the narrowest relevant compiler, formatter, and tests. The worker does not apply the batch.
 
+## Staged apply flow (`--stage` & Writer MCP)
+
+To avoid copying full generated bodies through parent output tokens, pass `--stage` (with `bulk_write.{sh,ps1}` or `auto-router execute`) or use the local `auto-router-writer` MCP tools (`writer_prepare` -> `writer_generate` -> `artifact_preview` -> `artifact_approve` -> `artifact_apply`). Staged candidates are stored outside the workspace:
+
+```bash
+auto-router preview <artifact_id>
+auto-router apply <artifact_id> --approve
+```
+
+By default `apply` enforces no-clobber creation (`O_CREAT | O_EXCL`) and re-checks target preconditions; pass `--allow-existing` at staging/preparation time only when intentionally replacing verified base files.
+
 Router-gain distinguishes recommendations, attempts, fallbacks, validated generation, and cache reuse. Writer savings are unavailable without a matched direct-generation baseline and explicit parent review/application token evidence; reader context-reduction estimates are not writer savings.

@@ -12,6 +12,8 @@ $question = $null
 $workerBackend = $null
 $parentModel = $null
 $requestId = $null
+$stageOutput = $false
+$allowExisting = $false
 $repositoryCwd = (Get-Location).Path
 $paths = [System.Collections.Generic.List[string]]::new()
 $targets = [System.Collections.Generic.List[string]]::new()
@@ -38,6 +40,8 @@ for ($index = 0; $index -lt $Arguments.Count; $index++) {
             if ($index + 1 -ge $Arguments.Count) { throw "--request-id requires a value" }
             $requestId = $Arguments[++$index]
         }
+        "--stage" { $stageOutput = $true }
+        "--allow-existing" { $allowExisting = $true }
         "--cwd" {
             if ($index + 1 -ge $Arguments.Count) { throw "--cwd requires a value" }
             $repositoryCwd = (Resolve-Path -LiteralPath $Arguments[++$index] -ErrorAction Stop).Path
@@ -107,6 +111,12 @@ if (-not [string]::IsNullOrWhiteSpace($parentModel)) {
 }
 if (-not [string]::IsNullOrWhiteSpace($requestId)) {
     $routerArguments += @("--request-id", $requestId)
+}
+if ($stageOutput) {
+    $routerArguments += @("--stage")
+}
+if ($allowExisting) {
+    $routerArguments += @("--allow-existing")
 }
 $routerArguments += @("--cwd", $repositoryCwd)
 

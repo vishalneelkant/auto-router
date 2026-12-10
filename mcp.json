@@ -5,6 +5,11 @@
       "type": "stdio",
       "command": "python",
       "args": ["${PLUGIN_ROOT}/scripts/run_graph_server.py"]
+    },
+    "auto-router-writer": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["${PLUGIN_ROOT}/scripts/run_writer_server.py"]
     }
   }
 }
