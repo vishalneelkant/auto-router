@@ -52,7 +52,14 @@ class MapReduceTests(unittest.TestCase):
                     ]
                 )
             )
-            with mock.patch.object(dispatcher._resolver, "MAX_PROMPT_CHARS", prompt_limit):
+            with (
+                mock.patch.object(dispatcher._resolver, "MAX_PROMPT_CHARS", prompt_limit),
+                mock.patch.object(
+                    dispatcher._resolver,
+                    "resolve_copilot_launcher",
+                    return_value=["copilot"],
+                ),
+            ):
                 return dispatcher.execute(request)
 
     @staticmethod

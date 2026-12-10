@@ -905,7 +905,14 @@ class DispatcherTests(unittest.TestCase):
                 )
             )
 
-            with mock.patch.object(dispatcher._resolver, "MAX_PROMPT_CHARS", 4000):
+            with (
+                mock.patch.object(dispatcher._resolver, "MAX_PROMPT_CHARS", 4000),
+                mock.patch.object(
+                    dispatcher._resolver,
+                    "resolve_copilot_launcher",
+                    return_value=["copilot"],
+                ),
+            ):
                 result = dispatcher.execute(request)
 
         self.assertIsInstance(result, WorkerResult)

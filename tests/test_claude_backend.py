@@ -40,7 +40,7 @@ class ClaudeBackendTests(unittest.TestCase):
 
     def test_resolves_native_launcher_from_path(self):
         with mock.patch.object(
-            claude_backend.os, "name", "posix"
+            claude_backend, "_is_windows", return_value=False
         ), mock.patch.object(
             claude_backend.shutil,
             "which",
