@@ -5,6 +5,10 @@ import shutil
 from pathlib import Path
 
 
+def _is_windows() -> bool:
+  return os.name == "nt"
+
+
 def resolve_claude_launcher() -> list[str]:
   claude = shutil.which("claude")
   if not claude:
@@ -14,7 +18,7 @@ def resolve_claude_launcher() -> list[str]:
       "available on PATH."
     )
 
-  if os.name != "nt" or Path(claude).suffix.lower() not in {".cmd", ".bat"}:
+  if not _is_windows() or Path(claude).suffix.lower() not in {".cmd", ".bat"}:
     return [claude]
 
   node = shutil.which("node")

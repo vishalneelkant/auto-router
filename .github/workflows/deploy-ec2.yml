@@ -87,7 +87,7 @@ jobs:
           INSTANCE_ID: i-0d5b4554cc4589fd0
           AWS_REGION: ap-southeast-2
           EXPECTED_ACCOUNT: "762591947223"
-          DOMAIN: ${{ inputs.domain || vars.SITE_DOMAIN || '' }}
+          DOMAIN: ${{ inputs.domain || vars.SITE_DOMAIN || 'auto-router.duckdns.org' }}
           CONTACT_FROM: ${{ inputs.contact_from || vars.CONTACT_FROM || 'vishalneelkant99@gmail.com' }}
           CONTACT_TO: ${{ inputs.contact_to || vars.CONTACT_TO || 'vishalneelkant99@gmail.com' }}
         run: bash website/deploy/scripts/deploy-to-instance.sh

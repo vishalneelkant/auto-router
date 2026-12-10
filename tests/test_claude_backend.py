@@ -67,7 +67,7 @@ class ClaudeBackendTests(unittest.TestCase):
             }.get(name)
 
         with mock.patch.object(
-            claude_backend.os, "name", "nt"
+            claude_backend, "_is_windows", return_value=True
         ), mock.patch.object(
             claude_backend.shutil,
             "which",

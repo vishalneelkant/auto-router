@@ -6,6 +6,7 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -77,7 +78,8 @@ class ContextCollector:
     ) -> CollectedContext:
         normalized_paths = _normalize_paths(paths)
         file_paths = _expand_paths(normalized_paths)
-        files = [_collect_file_context(path) for path in file_paths]
+        repo_root = _repository_root(normalized_paths, cwd)
+        files = [_collect_file_context(path, repo_root=repo_root) for path in file_paths]
 
         total_line_count = sum(file.line_count for file in files)
         total_bytes = sum(file.total_bytes for file in files)
@@ -102,7 +104,6 @@ class ContextCollector:
         else:
             task_count = independent_task_count or 0
 
-        repo_root = _repository_root(normalized_paths, cwd)
         collected_branch, has_uncommitted_changes, has_untracked_files = _collect_git_state(
             repo_root
         )
@@ -224,9 +225,14 @@ def _expand_paths(paths: Sequence[Path]) -> tuple[Path, ...]:
     return tuple(files)
 
 
-def _collect_file_context(path: Path) -> CollectedFileContext:
+def _collect_file_context(path: Path, *, repo_root: Path | None = None) -> CollectedFileContext:
     normalized_path = str(path)
-    is_sensitive = is_sensitive_path(path)
+    check_path = (
+        path.relative_to(repo_root)
+        if repo_root is not None and path.is_relative_to(repo_root)
+        else path
+    )
+    is_sensitive = is_sensitive_path(check_path)
     if is_sensitive:
         return CollectedFileContext(
             path=normalized_path,
@@ -278,6 +284,10 @@ def _approximate_tokens(size: int) -> int:
 
 def is_sensitive_path(path: Path) -> bool:
     normalized = str(path).replace("\\", "/")
+    # macOS symlinks /var and /tmp to /private/var and /private/tmp; strip that OS prefix
+    # so temp/fixture paths are not misclassified by the `private` filename rule.
+    if sys.platform == "darwin" and normalized.startswith(("/private/var/", "/private/tmp/")):
+        normalized = "/" + normalized[len("/private/"):]
     return any(pattern.search(normalized) is not None for pattern in _SENSITIVE_PATH_PATTERNS)
 
 
