@@ -8,7 +8,7 @@ export const SITE = {
   description:
     "Context-aware routing for GitHub Copilot CLI and Claude Code: keep large reads and " +
     "repetitive generation off your expensive model, with reviewable decisions.",
-  version: "0.3.5",
+  version: "0.3.6",
   repoUrl: "https://github.com/vishalneelkant/auto-router",
   contactEmail: "hello@auto-router.in",
   contactEndpoint: "/api/contact",

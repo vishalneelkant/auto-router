@@ -106,6 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("report", add_help=False)
     subparsers.add_parser("install", add_help=False)
+    subparsers.add_parser("doctor", add_help=False)
+    subparsers.add_parser("graph", add_help=False)
     for writer_cmd in ("stage", "preview", "apply", "reject", "status"):
         subparsers.add_parser(writer_cmd, add_help=False)
 
@@ -2291,6 +2293,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if effective_argv and effective_argv[0] == "install":
         from .installer import run_install
         return run_install(effective_argv[1:])
+    if effective_argv and effective_argv[0] == "doctor":
+        from .doctor import run_doctor_command
+        return run_doctor_command(effective_argv[1:])
+    if effective_argv and effective_argv[0] == "graph":
+        from .graph_sync import run_graph_command
+        return run_graph_command(effective_argv[1:])
     if effective_argv and effective_argv[0] in {"stage", "preview", "apply", "reject", "status"}:
         from .writer_service import run_writer_command
         return run_writer_command(effective_argv[0], effective_argv[1:])

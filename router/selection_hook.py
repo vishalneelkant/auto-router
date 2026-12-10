@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 from . import prompt_context
+from .graph_sync import maybe_sync_in_background
 from .parent_model import normalize_model
 from .selection import format_profile_hint, recommend_profile
 from .telemetry import record_event
@@ -45,6 +46,8 @@ def process_prompt_event(
     )
     if not enabled:
         return {}
+
+    maybe_sync_in_background(event.get("cwd"))
 
     recommendation = recommend_profile(prompt)
     if recommendation is None:

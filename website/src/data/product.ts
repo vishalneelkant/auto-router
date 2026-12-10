@@ -136,11 +136,11 @@ export const FEATURES: Feature[] = [
     icon: "graph",
     title: "Knowledge graph and parallel agents",
     summary:
-      "Structural questions — callers, dependencies, impact, architecture — become graph actions. Two or more independent work items become parallel-agent actions.",
+      "Structural questions — callers, dependencies, impact, architecture — become graph actions kept fresh automatically via background sync and auto-router doctor.",
     points: [
-      "Optional bundled code-review-graph MCP server, launched through a portable script",
-      "Every graph action carries a typed fallback, so a missing tool never stalls the task",
-      "The parent invokes, merges and verifies — no hidden nested execution"
+      "Bundled code-review-graph MCP server with non-blocking incremental refresh on git changes",
+      "auto-router doctor --fix checks host auth, hook wiring, graph currency and model pricing",
+      "Every graph action carries a typed fallback, so a missing tool never stalls the task"
     ]
   },
   {

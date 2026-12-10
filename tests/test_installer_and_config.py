@@ -85,7 +85,7 @@ class InstallerTests(unittest.TestCase):
             fake_prefix = root / "prefix"
             share = fake_prefix / "share" / "auto-router"
             (share / "scripts").mkdir(parents=True)
-            (share / "plugin.json").write_text('{"name":"auto-router","version":"0.3.5"}', encoding="utf-8")
+            (share / "plugin.json").write_text('{"name":"auto-router","version":"0.3.6"}', encoding="utf-8")
             (share / "scripts" / "antigravity_hook.py").write_text("# hook", encoding="utf-8")
 
             fake_pkg_root = root / "site_packages"

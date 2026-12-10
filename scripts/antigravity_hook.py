@@ -16,6 +16,7 @@ if str(PLUGIN_ROOT) not in sys.path:
 
 from router import prompt_context  # noqa: E402
 from router.compat import configure_utf8_stdio, env_value  # noqa: E402
+from router.graph_sync import maybe_sync_in_background  # noqa: E402
 from router.context import ContextCollector  # noqa: E402
 from router.contracts import Operation, Risk, RouteRequest  # noqa: E402
 from router.hook_handoff import format_native_read_recommendation  # noqa: E402
@@ -71,6 +72,8 @@ def _handle_pre_invocation(event: dict[str, Any]) -> int:
         prompt,
         normalize_model(event.get("modelName")),
     )
+
+    maybe_sync_in_background(event.get("cwd"))
 
     recommendation = recommend_profile(prompt)
     if recommendation is None or recommendation.kind == "skill":

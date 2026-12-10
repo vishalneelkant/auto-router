@@ -14,7 +14,7 @@ from .writer_service import WriterService, assert_not_nested_worker
 from .writer_store import MAX_PREVIEW_LINES, WriterStoreError
 
 SERVER_NAME = "auto-router-writer"
-SERVER_VERSION = "0.3.5"
+SERVER_VERSION = "0.3.6"
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [

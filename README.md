@@ -9,6 +9,12 @@ review, application, and verification.
 
 ## Release highlights
 
+**Release 0.3.6** introduces `auto-router doctor [--fix]` (auditing host CLI
+auth, hook/MCP interpreter wiring, `uvx`/`code-review-graph` readiness, repo
+graph freshness, and pricing currency) alongside non-blocking Auto Graph Sync
+across prompt hooks, MCP startup, and optional chained git hooks
+(`auto-router graph install-hooks`).
+
 **Release 0.3.5** adds the staged `bulk-writer` apply flow (`auto-router stage`,
 `auto-router preview`, `auto-router apply --approve`, `--stage` on
 `execute`/`bulk_write`) and a zero-dependency local `auto-router-writer` stdio
@@ -101,7 +107,14 @@ GUI sign-in alone does not establish standalone CLI authentication. See the
 for host-level capabilities; the support table above describes this plugin's
 validation limits.
 
-- Optional: the bundled `code-review-graph` MCP server starts through `scripts/run_graph_server.py` (`.mcp.json` for Claude Code, portable root `mcp.json` for current Copilot clients). It reuses a `code-review-graph` already on your `PATH`; otherwise it runs the pinned `code-review-graph==2.3.9` via `uvx` (or `pipx run`). With neither [`uv`](https://docs.astral.sh/uv/) nor an existing install the plugin still works; knowledge-graph routes use their primary-model fallback. Run `code-review-graph build` once in a repository to build its graph. Pass the intended workspace's absolute `repo_root` when calling graph tools: portable servers default to the plugin directory, not necessarily your workspace. Refresh the graph after source changes before relying on its results.
+- Optional: the bundled `code-review-graph` MCP server starts through `scripts/run_graph_server.py` (`.mcp.json` for Claude Code, portable root `mcp.json` for current Copilot clients). It reuses a `code-review-graph` already on your `PATH`; otherwise it runs the pinned `code-review-graph==2.3.9` via `uvx` (or `pipx run`). With neither [`uv`](https://docs.astral.sh/uv/) nor an existing install the plugin still works; knowledge-graph routes use their primary-model fallback. When `AUTO_ROUTER_AUTO_GRAPH_SYNC` is enabled (the default), MCP startup and prompt hooks schedule non-blocking background `code-review-graph update` refreshes on stale repositories; you can also run diagnostics and sync manually or chain git hooks:
+
+```bash
+auto-router doctor --fix
+auto-router graph install-hooks
+```
+
+Pass the intended workspace's absolute `repo_root` when calling graph tools: portable servers default to the plugin directory, not necessarily your workspace.
 
 If no graph executable or installer is available, a process cannot start, or the
 server exits unsuccessfully, the graph launcher returns a nonzero status and

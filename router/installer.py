@@ -232,7 +232,7 @@ def install_antigravity(
         return {"host": "antigravity", "status": "would_install", "detail": str(plugin_dir)}
 
     manifest = json.loads((source_root / "plugin.json").read_text(encoding="utf-8"))
-    version = str(manifest.get("version", "0.3.5"))
+    version = str(manifest.get("version", "0.3.6"))
 
     plugin_dir.mkdir(parents=True, exist_ok=True)
     for folder in ("router", "workers", "config", "scripts"):

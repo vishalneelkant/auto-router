@@ -6,9 +6,22 @@ from __future__ import annotations
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_SPEC = "code-review-graph==2.3.9"
 SERVE_ARGS = ["serve"]
+
+
+def _maybe_schedule_background_sync() -> None:
+    try:
+        if str(PLUGIN_ROOT) not in sys.path:
+            sys.path.insert(0, str(PLUGIN_ROOT))
+        from router.graph_sync import maybe_sync_in_background
+
+        maybe_sync_in_background(Path.cwd())
+    except Exception:
+        pass
 
 
 def resolve_command() -> list[str] | None:
@@ -34,6 +47,8 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+    if command and Path(command[0]).exists():
+        _maybe_schedule_background_sync()
     try:
         return_code = subprocess.call(command)
     except OSError as exc:

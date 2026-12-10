@@ -84,7 +84,9 @@ jobs:
             tests/test_installer_and_config.py \
             tests/test_writer_store_and_publish.py \
             tests/test_writer_mcp.py \
-            tests/test_writer_cli_and_gain.py -v
+            tests/test_writer_cli_and_gain.py \
+            tests/test_graph_sync.py \
+            tests/test_doctor.py -v
       - name: Run CLI and hook smoke checks
         run: |
           python router/cli.py --help >/dev/null

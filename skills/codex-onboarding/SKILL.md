@@ -11,7 +11,7 @@ Auto Router provides Codex with reusable skills, an optional local code-review-g
 
 - Codex must run on the local desktop because the bundled graph server uses stdio and local executables.
 - Python 3.10 or later is required for the routing hook and Python CLI routes; PyYAML is required for CLI routes.
-- The graph server is optional. It uses an installed `code-review-graph` executable or `uvx`/`pipx`; build or refresh the repository graph before relying on its results.
+- The graph server is optional. It uses an installed `code-review-graph` executable or `uvx`/`pipx`, schedules non-blocking incremental updates when commits advance (opt out via `AUTO_ROUTER_AUTO_GRAPH_SYNC=false`), and can be verified anytime with `auto-router doctor --fix`.
 - Review and trust the plugin's hook in Codex before it runs. Hook trust is separate from enabling the plugin.
 
 ## Use
